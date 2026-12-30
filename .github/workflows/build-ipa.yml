@@ -1,0 +1,101 @@
+name: Build Fotometro Studio iOS IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    name: Build Unsigned IPA (for Personal Sideloading)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select latest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -n 1)/Contents/Developer" || true
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build FotometroStudio.app (iphoneos Release)
+        run: |
+          mkdir -p build
+          set -o pipefail
+          set +e
+          xcodebuild \
+            -project FotometroStudio.xcodeproj \
+            -scheme FotometroStudio \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER:-1}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            clean build 2>&1 | tee build/xcodebuild.log
+          EXIT_CODE=$?
+          set -e
+          if [ "$EXIT_CODE" -ne 0 ]; then
+            echo "=== COMPILER ERRORS ==="
+            grep -E "error:|fatal error:|BUILD FAILED" build/xcodebuild.log || tail -n 100 build/xcodebuild.log
+            exit "$EXIT_CODE"
+          fi
+
+      - name: Package FotometroStudio.ipa
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/FotometroStudio.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "FotometroStudio.app not found at $APP_PATH"
+            exit 1
+          fi
+          if [ ! -f "$APP_PATH/FotometroStudio" ]; then
+            echo "ERROR: Executable binary $APP_PATH/FotometroStudio is missing!"
+            ls -la "$APP_PATH"
+            exit 1
+          fi
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          cd build
+          zip -r -y FotometroStudio.ipa Payload
+          ls -lh FotometroStudio.ipa
+
+      - name: Upload FotometroStudio.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FotometroStudio-iOS-IPA
+          path: build/FotometroStudio.ipa
+          retention-days: 30
+
+      - name: Publish Latest Release IPA (for SideStore / Safari download)
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          RELEASE_TAG="latest"
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              build/FotometroStudio.ipa \
+              --title "Fotómetro Studio (Última compilación)" \
+              --notes "IPA sin firmar listo para instalar con Sideloadly, SideStore o AltStore. Build #${GITHUB_RUN_NUMBER:-1}." \
+              --latest
+          else
+            gh release upload "$RELEASE_TAG" build/FotometroStudio.ipa --clobber
+            gh release edit "$RELEASE_TAG" \
+              --notes "IPA sin firmar listo para instalar con Sideloadly, SideStore o AltStore. Build #${GITHUB_RUN_NUMBER:-1} (${GITHUB_SHA::7})."
+          fi
