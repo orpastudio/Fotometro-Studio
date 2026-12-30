@@ -17,53 +17,106 @@ struct ProfilesScreen: View {
         case flashes = "Flashes"
 
         var id: String { rawValue }
+
+        var description: String {
+            switch self {
+            case .quick: return "Combina cámara, lente, película y flash para cambiar todo tu equipo en un solo toque."
+            case .cameras: return "Define rangos reales, incrementos de paso (1, ½, ⅓ EV), velocidad X-Sync y soporte HSS."
+            case .lenses: return "Registra focales, apertura máxima/mínima y compensación EV por objetivo."
+            case .films: return "Emulsiones analógicas o sensor digital con Push/Pull y factor de reciprocidad."
+            case .flashes: return "Unidades de flash/strobe con Número Guía (GN), potencia mínima y Kelvin nativo."
+            }
+        }
     }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 10) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(GearTab.allCases) { tab in
-                            let active = activeSection == tab
-                            Button {
-                                HapticsManager.tap()
-                                activeSection = tab
-                            } label: {
-                                Text(tab.rawValue)
-                                    .font(.system(size: 12, weight: active ? .bold : .medium))
-                                    .foregroundStyle(active ? MeterTheme.activeInk : .white)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 7)
-                                    .studioCapsule(active: active, color: MeterTheme.studioOrange)
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 12) {
+                    // Editorial Banner
+                    ZStack(alignment: .bottomLeading) {
+                        Image("doc_profiles_hero")
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .frame(height: 112)
+                            .clipped()
+
+                        LinearGradient(
+                            colors: [Color.black.opacity(0.18), Color.black.opacity(0.75), Color.black.opacity(0.92)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("EQUIPO PERSONALIZADO")
+                                .font(.system(size: 9.5, weight: .bold))
+                                .tracking(1.2)
+                                .foregroundStyle(MeterTheme.studioOrange)
+                            Text("Perfiles Ilimitados")
+                                .font(.system(size: 19, weight: .bold))
+                                .foregroundStyle(.white)
+                            Text(activeSection.description)
+                                .font(.system(size: 11.2))
+                                .foregroundStyle(MeterTheme.textSecondary)
+                                .lineLimit(2)
+                        }
+                        .padding(14)
+                    }
+                    .frame(height: 112)
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.9)
+                    )
+
+                    // Category Tabs
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(GearTab.allCases) { tab in
+                                let active = activeSection == tab
+                                Button {
+                                    HapticsManager.tap()
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                        activeSection = tab
+                                    }
+                                } label: {
+                                    Text(tab.rawValue)
+                                        .font(.system(size: 12, weight: active ? .bold : .medium))
+                                        .foregroundStyle(active ? MeterTheme.activeInk : .white)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .studioCapsule(active: active, color: MeterTheme.studioOrange, tintOpacity: 0.36)
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
                     }
-                    .padding(.horizontal, 14)
-                }
-                .padding(.top, 4)
 
-                List {
+                    // Active Section Glass Cards
                     switch activeSection {
                     case .quick:
-                        quickProfilesSection
-                        globalSettingsSection
+                        quickProfilesCards
+                        globalSettingsCard
                     case .cameras:
-                        camerasSection
+                        camerasCards
                     case .lenses:
-                        lensesSection
+                        lensesCards
                     case .films:
-                        filmsSection
+                        filmsCards
                     case .flashes:
-                        flashesSection
+                        flashesCards
                     }
+
+                    // App Version & ORPA Studio Copyright
+                    AppVersionFooterCard()
+                        .padding(.top, 4)
                 }
-                .listStyle(.insetGrouped)
-                .scrollContentBackground(.hidden)
+                .padding(.horizontal, 14)
+                .padding(.top, 6)
+                .padding(.bottom, 108)
             }
-            .background(MeterTheme.oledBlack.ignoresSafeArea())
-            .navigationTitle("Perfiles y Equipo")
+            .background(StudioGradientBackdrop(accent: MeterTheme.studioOrange))
+            .navigationTitle("Equipo")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -77,6 +130,7 @@ struct ProfilesScreen: View {
                         }
                     } label: {
                         Image(systemName: "plus.circle.fill")
+                            .font(.system(size: 18))
                             .foregroundStyle(MeterTheme.studioOrange)
                     }
                 }
@@ -89,10 +143,14 @@ struct ProfilesScreen: View {
         }
     }
 
-    // MARK: - Sections
+    // MARK: - Cards
 
-    private var quickProfilesSection: some View {
-        Section("Perfiles Rápidos de Disparo (1 toque)") {
+    private var quickProfilesCards: some View {
+        VStack(spacing: 10) {
+            SectionHintHeader(
+                title: "Perfiles Rápidos de Disparo",
+                subtitle: "Activa una configuración completa desde aquí o desde la cápsula EV en Medir."
+            )
             ForEach(appState.shootingProfiles) { profile in
                 let cam = appState.cameras.first(where: { $0.id == profile.cameraID })?.name ?? "Cámara"
                 let lens = appState.lenses.first(where: { $0.id == profile.lensID })?.name ?? "Lente"
@@ -110,7 +168,7 @@ struct ProfilesScreen: View {
                                 .font(.system(size: 14.5, weight: .bold))
                                 .foregroundStyle(.white)
                             Text("\(cam) · \(lens) · \(film)")
-                                .font(.system(size: 11.5))
+                                .font(.system(size: 11.2))
                                 .foregroundStyle(MeterTheme.textSecondary)
                         }
                         Spacer()
@@ -118,35 +176,72 @@ struct ProfilesScreen: View {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(MeterTheme.studioOrange)
                         }
+                        Button {
+                            appState.shootingProfiles.removeAll { $0.id == profile.id }
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.system(size: 12))
+                                .foregroundStyle(MeterTheme.textMuted)
+                                .padding(.leading, 6)
+                        }
+                        .buttonStyle(.plain)
                     }
+                    .padding(14)
+                    .studioCard(cornerRadius: 18, tintOpacity: 0.42, accentBorder: isCurrent ? MeterTheme.studioOrange : nil)
                 }
-            }
-            .onDelete { offsets in
-                appState.shootingProfiles.remove(atOffsets: offsets)
+                .buttonStyle(.plain)
             }
         }
     }
 
-    private var globalSettingsSection: some View {
-        Section("Preferencias Globales") {
-            Picker("Unidades de distancia", selection: $appState.distanceUnit) {
-                ForEach(DistanceUnit.allCases) { unit in
-                    Text(unit == .meters ? "Metros (m)" : "Pies (ft)").tag(unit)
+    private var globalSettingsCard: some View {
+        VStack(spacing: 12) {
+            SectionHintHeader(
+                title: "Preferencias Globales",
+                subtitle: "Ajustes generales del comportamiento de medición y unidades."
+            )
+
+            HStack {
+                Text("Unidades de distancia")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white)
+                Spacer()
+                Picker("", selection: $appState.distanceUnit) {
+                    Text("Metros (m)").tag(DistanceUnit.meters)
+                    Text("Pies (ft)").tag(DistanceUnit.feet)
                 }
+                .tint(MeterTheme.studioOrange)
             }
+
+            Divider().overlay(Color.white.opacity(0.08))
+
             Toggle("Preguntar por flash al bloquear (HOLD)", isOn: $appState.askFlashOnHold)
+                .font(.system(size: 13))
+                .foregroundStyle(.white)
+                .tint(MeterTheme.studioOrange)
+
+            Divider().overlay(Color.white.opacity(0.08))
+
             HStack {
                 Text("Calibración reflejada")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white)
                 Spacer()
                 Text("\(Formatters.signedEV(appState.calibrationOffsetEV)) EV")
                     .monoNumeric(13, weight: .bold)
                     .foregroundStyle(MeterTheme.studioOrange)
             }
         }
+        .padding(15)
+        .studioCard(cornerRadius: 22, tintOpacity: 0.42)
     }
 
-    private var camerasSection: some View {
-        Section("Cámaras Guardadas") {
+    private var camerasCards: some View {
+        VStack(spacing: 9) {
+            SectionHintHeader(
+                title: "Cámaras Guardadas",
+                subtitle: "Toca una cámara para usar sus límites de apertura, obturación, ISO y X-Sync."
+            )
             ForEach(appState.cameras) { cam in
                 let isSelected = appState.activeCameraID == cam.id
                 Button {
@@ -168,21 +263,32 @@ struct ProfilesScreen: View {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(MeterTheme.studioOrange)
                         }
+                        if appState.cameras.count > 1 {
+                            Button {
+                                appState.cameras.removeAll { $0.id == cam.id }
+                                if !appState.cameras.contains(where: { $0.id == appState.activeCameraID }) {
+                                    appState.activeCameraID = appState.cameras[0].id
+                                }
+                            } label: {
+                                Image(systemName: "trash").font(.system(size: 12)).foregroundStyle(MeterTheme.textMuted).padding(.leading, 6)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
+                    .padding(14)
+                    .studioCard(cornerRadius: 18, tintOpacity: 0.42, accentBorder: isSelected ? MeterTheme.studioOrange : nil)
                 }
-            }
-            .onDelete { offsets in
-                guard appState.cameras.count > 1 else { return }
-                appState.cameras.remove(atOffsets: offsets)
-                if !appState.cameras.contains(where: { $0.id == appState.activeCameraID }) {
-                    appState.activeCameraID = appState.cameras[0].id
-                }
+                .buttonStyle(.plain)
             }
         }
     }
 
-    private var lensesSection: some View {
-        Section("Lentes Desmontables") {
+    private var lensesCards: some View {
+        VStack(spacing: 9) {
+            SectionHintHeader(
+                title: "Lentes Desmontables",
+                subtitle: "Limita los diafragmas disponibles según la óptica montada en tu cámara."
+            )
             ForEach(appState.lenses) { lens in
                 let isSelected = appState.activeLensID == lens.id
                 Button {
@@ -205,21 +311,32 @@ struct ProfilesScreen: View {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(MeterTheme.studioOrange)
                         }
+                        if appState.lenses.count > 1 {
+                            Button {
+                                appState.lenses.removeAll { $0.id == lens.id }
+                                if !appState.lenses.contains(where: { $0.id == appState.activeLensID }) {
+                                    appState.activeLensID = appState.lenses[0].id
+                                }
+                            } label: {
+                                Image(systemName: "trash").font(.system(size: 12)).foregroundStyle(MeterTheme.textMuted).padding(.leading, 6)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
+                    .padding(14)
+                    .studioCard(cornerRadius: 18, tintOpacity: 0.42, accentBorder: isSelected ? MeterTheme.studioOrange : nil)
                 }
-            }
-            .onDelete { offsets in
-                guard appState.lenses.count > 1 else { return }
-                appState.lenses.remove(atOffsets: offsets)
-                if !appState.lenses.contains(where: { $0.id == appState.activeLensID }) {
-                    appState.activeLensID = appState.lenses[0].id
-                }
+                .buttonStyle(.plain)
             }
         }
     }
 
-    private var filmsSection: some View {
-        Section("Películas y Emulsiones (con Reciprocidad)") {
+    private var filmsCards: some View {
+        VStack(spacing: 9) {
+            SectionHintHeader(
+                title: "Películas y Sensor Digital",
+                subtitle: "Aplica automáticamente Push/Pull y falla de reciprocidad en exposiciones largas."
+            )
             ForEach(appState.films) { film in
                 let isSelected = appState.activeFilmID == film.id
                 Button {
@@ -256,21 +373,32 @@ struct ProfilesScreen: View {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(MeterTheme.studioOrange)
                         }
+                        if appState.films.count > 1 {
+                            Button {
+                                appState.films.removeAll { $0.id == film.id }
+                                if !appState.films.contains(where: { $0.id == appState.activeFilmID }) {
+                                    appState.activeFilmID = appState.films[0].id
+                                }
+                            } label: {
+                                Image(systemName: "trash").font(.system(size: 12)).foregroundStyle(MeterTheme.textMuted).padding(.leading, 6)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
+                    .padding(14)
+                    .studioCard(cornerRadius: 18, tintOpacity: 0.42, accentBorder: isSelected ? MeterTheme.studioOrange : nil)
                 }
-            }
-            .onDelete { offsets in
-                guard appState.films.count > 1 else { return }
-                appState.films.remove(atOffsets: offsets)
-                if !appState.films.contains(where: { $0.id == appState.activeFilmID }) {
-                    appState.activeFilmID = appState.films[0].id
-                }
+                .buttonStyle(.plain)
             }
         }
     }
 
-    private var flashesSection: some View {
-        Section("Perfiles de Flash / Strobe") {
+    private var flashesCards: some View {
+        VStack(spacing: 9) {
+            SectionHintHeader(
+                title: "Flashes y Strobes",
+                subtitle: "El flash activo determina el alcance, Número Guía y gel sugerido en Medir y Flash."
+            )
             ForEach(appState.flashes) { flash in
                 let isSelected = appState.activeFlashID == flash.id
                 Button {
@@ -292,21 +420,28 @@ struct ProfilesScreen: View {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(MeterTheme.studioOrange)
                         }
+                        if appState.flashes.count > 1 {
+                            Button {
+                                appState.flashes.removeAll { $0.id == flash.id }
+                                if !appState.flashes.contains(where: { $0.id == appState.activeFlashID }) {
+                                    appState.activeFlashID = appState.flashes[0].id
+                                }
+                            } label: {
+                                Image(systemName: "trash").font(.system(size: 12)).foregroundStyle(MeterTheme.textMuted).padding(.leading, 6)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
+                    .padding(14)
+                    .studioCard(cornerRadius: 18, tintOpacity: 0.42, accentBorder: isSelected ? MeterTheme.studioOrange : nil)
                 }
-            }
-            .onDelete { offsets in
-                guard appState.flashes.count > 1 else { return }
-                appState.flashes.remove(atOffsets: offsets)
-                if !appState.flashes.contains(where: { $0.id == appState.activeFlashID }) {
-                    appState.activeFlashID = appState.flashes[0].id
-                }
+                .buttonStyle(.plain)
             }
         }
     }
 }
 
-// MARK: - Add Profile Sheets
+// MARK: - Add Profile Sheets (unchanged core logic, Liquid Glass dark backdrop)
 
 private struct AddShootingProfileSheet: View {
     @EnvironmentObject private var appState: AppState
@@ -334,6 +469,8 @@ private struct AddShootingProfileSheet: View {
                     ForEach(appState.flashes) { Text($0.name).tag($0.id) }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(StudioGradientBackdrop())
             .navigationTitle("Nuevo Perfil Rápido")
             .onAppear {
                 cameraID = appState.activeCameraID
@@ -345,14 +482,13 @@ private struct AddShootingProfileSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Guardar") {
-                        let profile = ShootingProfile(
+                        appState.shootingProfiles.append(ShootingProfile(
                             name: name.isEmpty ? "Perfil Personalizado" : name,
                             cameraID: cameraID,
                             lensID: lensID,
                             filmID: filmID,
                             flashID: flashID
-                        )
-                        appState.shootingProfiles.append(profile)
+                        ))
                         dismiss()
                     }
                     .foregroundStyle(MeterTheme.studioOrange)
@@ -403,6 +539,8 @@ private struct AddCameraSheet: View {
                     Slider(value: $maxF, in: 8...64, step: 1)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(StudioGradientBackdrop())
             .navigationTitle("Nueva Cámara")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
@@ -459,6 +597,8 @@ private struct AddLensSheet: View {
                     Slider(value: $offsetEV, in: -2.0...2.0, step: 0.1)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(StudioGradientBackdrop())
             .navigationTitle("Nuevo Lente")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
@@ -520,6 +660,8 @@ private struct AddFilmSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(StudioGradientBackdrop())
             .navigationTitle("Nueva Película / Sensor")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
@@ -583,6 +725,8 @@ private struct AddFlashSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(StudioGradientBackdrop())
             .navigationTitle("Nuevo Flash")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }

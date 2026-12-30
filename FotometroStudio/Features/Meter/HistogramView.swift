@@ -25,7 +25,7 @@ struct HistogramView: View {
                 }
                 .fill(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.65), Color.white.opacity(0.12)],
+                        colors: [Color.white.opacity(0.80), Color.white.opacity(0.14)],
                         startPoint: .top,
                         endPoint: .bottom
                     )
@@ -33,28 +33,24 @@ struct HistogramView: View {
             }
             .frame(height: 30)
 
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Circle()
-                    .fill(shadowClipPercent > 10 ? MeterTheme.liquidIce : Color.white.opacity(0.25))
-                    .frame(width: 5, height: 5)
+                    .fill(shadowClipPercent > 10 ? MeterTheme.liquidIce : Color.white.opacity(0.28))
+                    .frame(width: 4.5, height: 4.5)
                 Text(String(format: "S %.0f%%", shadowClipPercent))
-                    .monoNumeric(8.5, weight: .medium)
+                    .monoNumeric(8.5, weight: .semibold)
                     .foregroundStyle(shadowClipPercent > 10 ? MeterTheme.liquidIce : MeterTheme.textMuted)
                 Spacer()
                 Text(String(format: "L %.0f%%", highlightClipPercent))
-                    .monoNumeric(8.5, weight: .medium)
+                    .monoNumeric(8.5, weight: .semibold)
                     .foregroundStyle(highlightClipPercent > 6 ? MeterTheme.alertRed : MeterTheme.textMuted)
                 Circle()
-                    .fill(highlightClipPercent > 6 ? MeterTheme.alertRed : Color.white.opacity(0.25))
-                    .frame(width: 5, height: 5)
+                    .fill(highlightClipPercent > 6 ? MeterTheme.alertRed : Color.white.opacity(0.28))
+                    .frame(width: 4.5, height: 4.5)
             }
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 9)
         .padding(.vertical, 6)
-        .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.7)
-        )
+        .studioCard(cornerRadius: 14, tintOpacity: 0.34)
     }
 }

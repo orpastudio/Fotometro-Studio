@@ -1,23 +1,23 @@
 import SwiftUI
 
-/// Classic analog EV deviation needle (-4 ... 0 ... +4 EV) + Ansel Adams Zone System readout.
+/// Ultra-slim analog EV deviation needle (-4 ... 0 ... +4 EV) for Liquid Glass HUD.
 struct EVScaleBar: View {
     let deltaEV: Double
-    var showZones: Bool = true
+    var showZones: Bool = false
     var label: String? = nil
 
     private let maxRange: Double = 4.0
 
     var body: some View {
-        VStack(spacing: 5) {
+        VStack(spacing: 3) {
             HStack {
-                Text(label ?? "EXPOSICIÓN VS EV MEDIDO")
-                    .font(.system(size: 9.5, weight: .bold))
-                    .tracking(1.0)
+                Text(label ?? "EV")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .tracking(0.9)
                     .foregroundStyle(MeterTheme.textMuted)
                 Spacer()
                 Text(statusText)
-                    .monoNumeric(11.5, weight: .bold)
+                    .monoNumeric(10.5, weight: .bold)
                     .foregroundStyle(needleColor)
             }
 
@@ -28,43 +28,40 @@ struct EVScaleBar: View {
                 let indicatorX = norm * width
 
                 ZStack(alignment: .leading) {
-                    // Track ticks (-4 to +4 in 1/3 stop increments)
                     Canvas { context, size in
                         let totalTicks = 24
                         for i in 0...totalTicks {
                             let x = (Double(i) / Double(totalTicks)) * size.width
                             let isCenter = i == totalTicks / 2
                             let isFullStop = i % 3 == 0
-                            let h: CGFloat = isCenter ? 18 : (isFullStop ? 12 : 6)
+                            let h: CGFloat = isCenter ? 14 : (isFullStop ? 9 : 4.5)
                             var path = Path()
                             let y0 = (size.height - h) / 2
                             path.move(to: CGPoint(x: x, y: y0))
                             path.addLine(to: CGPoint(x: x, y: y0 + h))
                             let color = isCenter
                                 ? Color.white
-                                : Color.white.opacity(isFullStop ? 0.55 : 0.25)
-                            context.stroke(path, with: .color(color), lineWidth: isCenter ? 1.8 : 1.0)
+                                : Color.white.opacity(isFullStop ? 0.55 : 0.24)
+                            context.stroke(path, with: .color(color), lineWidth: isCenter ? 1.6 : 0.9)
                         }
                     }
 
-                    // Active fill from center to needle
                     let centerX = width / 2
                     let barLeft = min(centerX, indicatorX)
                     let barWidth = max(abs(indicatorX - centerX), 0)
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(needleColor.opacity(0.65))
-                        .frame(width: barWidth, height: 3.5)
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(needleColor.opacity(0.75))
+                        .frame(width: barWidth, height: 2.5)
                         .offset(x: barLeft)
 
-                    // Needle pointer
-                    RoundedRectangle(cornerRadius: 2)
+                    RoundedRectangle(cornerRadius: 1.5)
                         .fill(needleColor)
-                        .frame(width: 4, height: 22)
-                        .shadow(color: needleColor.opacity(0.8), radius: 5)
-                        .offset(x: max(min(indicatorX - 2, width - 4), 0))
+                        .frame(width: 3.5, height: 17)
+                        .shadow(color: needleColor.opacity(0.85), radius: 5)
+                        .offset(x: max(min(indicatorX - 1.75, width - 3.5), 0))
                 }
             }
-            .frame(height: 22)
+            .frame(height: 17)
 
             if showZones {
                 HStack {
@@ -79,7 +76,7 @@ struct EVScaleBar: View {
                     Spacer()
                     Text("+4")
                 }
-                .monoNumeric(9.5, weight: .medium)
+                .monoNumeric(8.5, weight: .medium)
                 .foregroundStyle(MeterTheme.textMuted)
             }
         }

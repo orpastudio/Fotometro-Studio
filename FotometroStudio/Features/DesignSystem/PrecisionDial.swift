@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Horizontal tactile precision dial with haptic detents over tick marks.
+/// Horizontal tactile Liquid Glass precision dial with haptic detents over tick marks.
 struct PrecisionDial: View {
     let title: String
     let valueLabel: String
@@ -22,14 +22,14 @@ struct PrecisionDial: View {
                     .foregroundStyle(MeterTheme.textSecondary)
 
                 Text(valueLabel)
-                    .monoNumeric(16, weight: .bold)
+                    .monoNumeric(18, weight: .bold)
                     .foregroundStyle(isDisabled ? MeterTheme.textMuted : MeterTheme.textPrimary)
 
                 Spacer()
 
                 if let subtitle {
                     Text(subtitle)
-                        .font(.system(size: 10.5, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(MeterTheme.textMuted)
                 }
             }
@@ -41,11 +41,11 @@ struct PrecisionDial: View {
 
                     RoundedRectangle(cornerRadius: 1.5)
                         .fill(isDisabled ? MeterTheme.textMuted : accent)
-                        .frame(width: 2.5, height: 28)
-                        .shadow(color: isDisabled ? .clear : accent.opacity(0.65), radius: 5)
+                        .frame(width: 2.5, height: 30)
+                        .shadow(color: isDisabled ? .clear : accent.opacity(0.75), radius: 6)
                 }
                 .contentShape(Rectangle())
-                .gesture(
+                .highPriorityGesture(
                     DragGesture(minimumDistance: 2)
                         .onChanged { gesture in
                             guard !isDisabled else { return }
@@ -69,11 +69,11 @@ struct PrecisionDial: View {
                         }
                 )
             }
-            .frame(height: 34)
+            .frame(height: 36)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .studioCard(cornerRadius: 18)
+        .padding(.horizontal, 15)
+        .padding(.vertical, 11)
+        .studioCard(cornerRadius: 20, tintOpacity: 0.42)
     }
 }
 
@@ -93,17 +93,17 @@ private struct TickRuler: View {
                 guard x >= 4 && x <= size.width - 4 else { continue }
 
                 let isMajor = i % 3 == 0
-                let tickH: CGFloat = isMajor ? 18 : 10
+                let tickH: CGFloat = isMajor ? 20 : 11
                 let distNorm = abs(x - center) / (size.width * 0.5)
-                let alpha = max(1.0 - distNorm * 0.78, 0.14)
+                let alpha = max(1.0 - distNorm * 0.80, 0.14)
 
                 var path = Path()
                 let yTop = (size.height - tickH) / 2
                 path.move(to: CGPoint(x: x, y: yTop))
                 path.addLine(to: CGPoint(x: x, y: yTop + tickH))
 
-                let color = abs(x - center) < 3.5 ? accent : Color.white.opacity(isMajor ? alpha * 0.85 : alpha * 0.45)
-                context.stroke(path, with: .color(color), lineWidth: isMajor ? 1.5 : 1.0)
+                let color = abs(x - center) < 3.5 ? accent : Color.white.opacity(isMajor ? alpha * 0.90 : alpha * 0.48)
+                context.stroke(path, with: .color(color), lineWidth: isMajor ? 1.55 : 1.0)
             }
         }
     }

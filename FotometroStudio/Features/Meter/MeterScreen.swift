@@ -4,42 +4,241 @@ struct MeterScreen: View {
     @EnvironmentObject private var appState: AppState
     @State private var showToolsSheet = false
     @State private var showSaveNoteSheet = false
+    @State private var activeDial: ActiveDial? = nil
     @State private var noteDraft = ""
+
+    enum ActiveDial: String, Identifiable {
+        case aperture
+        case shutter
+        case iso
+        case evManual
+
+        var id: String { rawValue }
+    }
 
     var body: some View {
         let sol = appState.solution
         let flashRec = appState.flashRecommendation
 
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 12) {
-                topTelemetryBar(sol: sol)
+        ZStack {
+            // 1) FULL-SCREEN VERTICAL CAMERA MONITOR (Zero safe-area offset, edge-to-edge)
+            GeometryReader { fullGeo in
+                let w = fullGeo.size.width
+                let h = fullGeo.size.height
 
-                viewfinderCard(sol: sol)
+                ZStack {
+                    if appState.isUsingCameraLive {
+                        CameraPreviewView(session: appState.meterEngine.session)
+                            .frame(width: w, height: h)
+                            .clipped()
+                    } else {
+                        StudioGradientBackdrop(accent: MeterTheme.studioOrange)
+                        VStack(spacing: 10) {
+                            Image(systemName: "camera.metering.center.weighted")
+                                .font(.system(size: 42, weight: .light))
+                                .foregroundStyle(MeterTheme.studioOrange.opacity(0.85))
+                            Text(appState.meterEngine.cameraUnavailableReason ?? "Iniciando cámara en pantalla completa…")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(MeterTheme.textSecondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 40)
+                            Button {
+                                HapticsManager.tap()
+                                activeDial = .evManual
+                            } label: {
+                                Label("Ajustar EV manual", systemImage: "slider.horizontal.3")
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .studioCapsule(active: false)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .offset(y: -48)
+                    }
 
-                // Primary Exposure Readout Card
-                primaryReadoutCard(sol: sol)
+                    // 2) Subtle Top & Bottom Cinematic Scrims (keep glass razor-sharp)
+                    VStack(spacing: 0) {
+                        LinearGradient(
+                            colors: [Color.black.opacity(0.55), Color.clear],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: 150)
+                        Spacer()
+                        LinearGradient(
+                            colors: [Color.clear, Color.black.opacity(0.70)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: 310)
+                    }
+                    .allowsHitTesting(false)
 
-                // Active Flash Question & Balanced Suggestion right in the metering flow!
-                flashAssistantInlineCard(sol: sol, flashRec: flashRec)
+                    // 3) Clipping border glow (only when enabled & clipping)
+                    if appState.showClippingOverlay && appState.liveReading.isClippingLikely {
+                        Rectangle()
+                            .strokeBorder(
+                                appState.liveReading.highlightClipPercent > 8 ? MeterTheme.alertRed : MeterTheme.liquidIce,
+                                lineWidth: 4
+                            )
+                            .allowsHitTesting(false)
+                    }
 
-                // Multi-Spot Zone System samples strip
-                if !appState.multiSpotSamples.isEmpty {
-                    multiSpotStrip
+                    // 4) Optional Frame Guides (full-screen coordinate space)
+                    if let ratio = appState.frameGuide.aspectRatio {
+                        frameGuideOverlay(width: w, height: h, ratio: ratio)
+                    }
+
+                    // 5) Full-Screen Center-Weighted Circle
+                    if appState.meteringMode == .centerWeighted && !appState.isHeld {
+                        Circle()
+                            .strokeBorder(Color.white.opacity(0.62), style: StrokeStyle(lineWidth: 1.3, dash: [6, 5]))
+                            .frame(width: min(w, h) * 0.34, height: min(w, h) * 0.34)
+                            .position(x: w * 0.5, y: h * 0.42)
+                            .allowsHitTesting(false)
+                    }
+
+                    // Interactive Gesture Surface for Spot Drag & Tap-to-Expose
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { value in
+                                    guard appState.meteringMode == .spot else { return }
+                                    let nx = min(max(value.location.x / max(w, 1), 0.06), 0.94)
+                                    let ny = min(max(value.location.y / max(h, 1), 0.12), 0.68)
+                                    appState.spotPoint = CGPoint(x: nx, y: ny)
+                                }
+                                .onEnded { value in
+                                    let nx = min(max(value.location.x / max(w, 1), 0.06), 0.94)
+                                    let ny = min(max(value.location.y / max(h, 1), 0.12), 0.68)
+                                    appState.spotPoint = CGPoint(x: nx, y: ny)
+                                    if appState.isUsingCameraLive && !appState.isHeld {
+                                        let sx = ny
+                                        let sy = appState.meterEngine.isFrontCameraActive ? nx : (1.0 - nx)
+                                        appState.meterEngine.focusAndExpose(at: CGPoint(x: sx, y: sy))
+                                    }
+                                    if activeDial != nil {
+                                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                            activeDial = nil
+                                        }
+                                    }
+                                }
+                        )
+
+                    if appState.meteringMode == .spot || appState.isHeld {
+                        let ptX = appState.spotPoint.x * w
+                        let ptY = appState.spotPoint.y * h
+                        let reticleSize = max(min(w, h) * appState.spotAngle.reticleFraction * 1.15, 34)
+
+                        ZStack {
+                            Circle()
+                                .strokeBorder(
+                                    appState.isHeld ? MeterTheme.liquidIce : MeterTheme.studioOrange,
+                                    lineWidth: 2
+                                )
+                                .frame(width: reticleSize, height: reticleSize)
+                                .shadow(color: (appState.isHeld ? MeterTheme.liquidIce : MeterTheme.studioOrange).opacity(0.6), radius: 8)
+                            Circle()
+                                .fill(appState.isHeld ? MeterTheme.liquidIce : MeterTheme.studioOrange)
+                                .frame(width: 5, height: 5)
+
+                            Text("Δ \(Formatters.signedEV(appState.pipetteDeltaEV)) EV")
+                                .monoNumeric(10.5, weight: .bold)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3.5)
+                                .studioCapsule(active: false, tintOpacity: 0.55)
+                                .offset(y: -(reticleSize * 0.5 + 18))
+                        }
+                        .position(x: ptX, y: ptY)
+                        .allowsHitTesting(false)
+                    }
                 }
+            }
+            .ignoresSafeArea()
 
-                // Precision tactile dials (adapt to current priority mode)
-                dialsStack(sol: sol)
+            // 6) FLOATING LIQUID GLASS HUD (Automatically respects Dynamic Island & Home Indicator)
+            VStack(spacing: 10) {
+                    topFloatingBar(sol: sol)
 
-                // Quick manual EV fallback if camera is unavailable
-                if !appState.isUsingCameraLive {
-                    manualEVFallbackCard
-                }
+                    // Status badges + Optional Floating Histogram
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            if appState.isHeld {
+                                Label("HOLD", systemImage: "lock.fill")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(MeterTheme.activeInk)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .studioCapsule(active: true, color: MeterTheme.liquidIce)
+                            }
+                            if appState.incidentMode {
+                                Label("INCIDENTE", systemImage: "sun.max.fill")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(MeterTheme.activeInk)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .studioCapsule(active: true, color: MeterTheme.studioAmber)
+                            }
+                            if sol.ndStopsApplied > 0.05 {
+                                Text("ND +\(String(format: "%.1f", sol.ndStopsApplied)) EV")
+                                    .monoNumeric(10, weight: .bold)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .studioCapsule(active: false, tintOpacity: 0.45)
+                            }
+                            if sol.bellowsStopsApplied > 0.05 {
+                                Text("Fuelle +\(String(format: "%.1f", sol.bellowsStopsApplied)) EV")
+                                    .monoNumeric(10, weight: .bold)
+                                    .foregroundStyle(MeterTheme.studioAmber)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .studioCapsule(active: false, tintOpacity: 0.45)
+                            }
+                        }
+
+                        Spacer()
+
+                        if appState.showHistogram && appState.isUsingCameraLive {
+                            HistogramView(
+                                bins: appState.liveReading.histogram,
+                                highlightClipPercent: appState.liveReading.highlightClipPercent,
+                                shadowClipPercent: appState.liveReading.shadowClipPercent
+                            )
+                            .frame(width: 118)
+                        }
+                    }
+
+                    Spacer()
+
+                    // Multi-Spot compact floating strip (if any samples recorded)
+                    if !appState.multiSpotSamples.isEmpty {
+                        floatingMultiSpotStrip
+                    }
+
+                    // Active Flash Prompt OR Compact Balanced Flash Pill
+                    floatingFlashOverlay(flashRec: flashRec)
+
+                    // Floating Precision Dial Drawer (appears only when user taps f/, t, ISO or EV!)
+                    if let dial = activeDial {
+                        floatingDialDrawer(for: dial)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+
+                    // Floating Lens + Incident + Multi-Spot Row
+                    floatingLensUtilityBar(sol: sol)
+
+                // Minimal Floating Bottom Exposure Dock
+                bottomGlassDock(sol: sol)
             }
             .padding(.horizontal, 14)
             .padding(.top, 6)
-            .padding(.bottom, 16)
+            .padding(.bottom, 76)
         }
-        .background(MeterTheme.oledBlack.ignoresSafeArea())
         .sheet(isPresented: $showToolsSheet) {
             MeterToolsSheet()
                 .environmentObject(appState)
@@ -48,16 +247,16 @@ struct MeterScreen: View {
         }
         .sheet(isPresented: $showSaveNoteSheet) {
             saveNoteSheet
-                .presentationDetents([.fraction(0.38)])
+                .presentationDetents([.fraction(0.40)])
                 .presentationBackground(MeterTheme.oledBlack)
         }
     }
 
-    // MARK: - Top Telemetry Bar
+    // MARK: - Top Floating Glass Bar
 
-    private func topTelemetryBar(sol: ExposureSolution) -> some View {
-        HStack(spacing: 8) {
-            // Quick Shooting Profile Menu
+    private func topFloatingBar(sol: ExposureSolution) -> some View {
+        HStack(spacing: 7) {
+            // Compact Profile + EV + Kelvin Glass Pill
             Menu {
                 ForEach(appState.shootingProfiles) { profile in
                     Button {
@@ -67,56 +266,77 @@ struct MeterScreen: View {
                     }
                 }
             } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "camera.aperture")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(MeterTheme.studioOrange)
-                    Text(appState.activeFilm.category == .digital ? appState.activeCamera.name : appState.activeFilm.name)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .lineLimit(1)
+                HStack(spacing: 8) {
+                    HStack(spacing: 3) {
+                        Text("EV")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(MeterTheme.studioOrange)
+                        Text(Formatters.ev(sol.ev100Effective))
+                            .monoNumeric(14, weight: .bold)
+                            .foregroundStyle(.white)
+                    }
+
+                    Rectangle()
+                        .fill(Color.white.opacity(0.22))
+                        .frame(width: 1, height: 14)
+
+                    Text(Formatters.kelvin(appState.effectiveKelvin))
+                        .monoNumeric(11.5, weight: .semibold)
+                        .foregroundStyle(kelvinTintColor(appState.effectiveKelvin))
+
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(MeterTheme.textMuted)
                 }
-                .foregroundStyle(MeterTheme.textPrimary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .studioCapsule(active: false)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8.5)
+                .studioCapsule(active: false, tintOpacity: 0.36)
             }
 
             Spacer(minLength: 4)
 
-            // EV100 Pill
-            HStack(spacing: 4) {
-                Text("EV")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(MeterTheme.studioOrange)
-                Text(Formatters.ev(sol.ev100Effective))
-                    .monoNumeric(13.5, weight: .bold)
-                    .foregroundStyle(.white)
+            // Histogram toggle circle
+            Button {
+                HapticsManager.tap()
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    appState.showHistogram.toggle()
+                }
+            } label: {
+                Image(systemName: "chart.bar.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(appState.showHistogram ? MeterTheme.studioOrange : .white)
+                    .frame(width: 36, height: 36)
+                    .studioCapsule(active: false, tintOpacity: 0.36)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .studioCapsule(active: false)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Mostrar u ocultar histograma")
 
-            // Kelvin Pill
-            Text(Formatters.kelvin(appState.effectiveKelvin))
-                .monoNumeric(11.5, weight: .semibold)
-                .foregroundStyle(kelvinTintColor(appState.effectiveKelvin))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .studioCapsule(active: false)
-
-            // Filters / Calibration / Guides Button
+            // Filters & Calibration
             Button {
                 HapticsManager.tap()
                 showToolsSheet = true
             } label: {
                 Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(hasActiveAdjustments ? MeterTheme.studioOrange : .white)
-                    .frame(width: 34, height: 34)
-                    .studioCapsule(active: false)
+                    .frame(width: 36, height: 36)
+                    .studioCapsule(active: false, tintOpacity: 0.36)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Filtros y calibración")
+
+            // Quick jump to Documentation
+            Button {
+                appState.openDocumentation()
+            } label: {
+                Image(systemName: "book.closed.fill")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .studioCapsule(active: false, tintOpacity: 0.36)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Abrir documentación")
         }
     }
 
@@ -127,251 +347,82 @@ struct MeterScreen: View {
             || appState.frameGuide != .none
     }
 
-    // MARK: - Live Viewfinder Card
+    // MARK: - Lens + Incident + Multi-Spot Row
 
-    private func viewfinderCard(sol: ExposureSolution) -> some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
+    private func floatingLensUtilityBar(sol: ExposureSolution) -> some View {
+        HStack(spacing: 6) {
+            // Lux compact badge
+            Text(Formatters.lux(sol.luxEstimate))
+                .monoNumeric(10.5, weight: .semibold)
+                .foregroundStyle(.white.opacity(0.92))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .studioCapsule(active: false, tintOpacity: 0.38)
 
-            ZStack {
-                // Live camera preview or dark studio fallback
-                if appState.isUsingCameraLive {
-                    CameraPreviewView(session: appState.meterEngine.session)
-                        .frame(width: w, height: h)
-                        .clipped()
-                } else {
-                    LinearGradient(
-                        colors: [Color(white: 0.12), Color(white: 0.05)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    VStack(spacing: 8) {
-                        Image(systemName: "camera.metering.center.weighted")
-                            .font(.system(size: 32))
-                            .foregroundStyle(MeterTheme.studioOrange.opacity(0.8))
-                        Text(appState.meterEngine.cameraUnavailableReason ?? "Iniciando cámara…")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(MeterTheme.textSecondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 28)
-                    }
-                }
-
-                // Clipping warning border glow
-                if appState.showClippingOverlay && appState.liveReading.isClippingLikely {
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .strokeBorder(
-                            appState.liveReading.highlightClipPercent > 8 ? MeterTheme.alertRed : MeterTheme.liquidIce,
-                            lineWidth: 3
-                        )
-                        .opacity(0.85)
-                }
-
-                // Optional aspect-ratio frame lines
-                if let ratio = appState.frameGuide.aspectRatio {
-                    frameGuideOverlay(width: w, height: h, ratio: ratio)
-                }
-
-                // Subtle crosshair lines for center-weighted mode
-                if appState.meteringMode == .centerWeighted {
-                    Circle()
-                        .strokeBorder(Color.white.opacity(0.65), style: StrokeStyle(lineWidth: 1.4, dash: [5, 4]))
-                        .frame(width: min(w, h) * 0.34, height: min(w, h) * 0.34)
-                }
-
-                // Draggable Spot Metering Reticle + Pipette ΔEV readout
-                if appState.meteringMode == .spot || appState.isHeld {
-                    let ptX = appState.spotPoint.x * w
-                    let ptY = appState.spotPoint.y * h
-                    let reticleSize = max(min(w, h) * appState.spotAngle.reticleFraction, 24)
-
-                    ZStack {
-                        Circle()
-                            .strokeBorder(
-                                appState.isHeld ? MeterTheme.liquidIce : MeterTheme.studioOrange,
-                                lineWidth: 2
-                            )
-                            .frame(width: reticleSize, height: reticleSize)
-                        Circle()
-                            .fill(appState.isHeld ? MeterTheme.liquidIce : MeterTheme.studioOrange)
-                            .frame(width: 4, height: 4)
-
-                        // Pipette ΔEV badge (inspired by Light Meter Ultra's pipette tool)
-                        Text("Δ \(Formatters.signedEV(appState.pipetteDeltaEV))")
-                            .monoNumeric(10, weight: .bold)
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(Color.black.opacity(0.75), in: Capsule())
-                            .offset(y: -(reticleSize * 0.5 + 14))
-                    }
-                    .position(x: ptX, y: ptY)
-                }
-
-                // Top-left status badges (HOLD / Incident / ND / Lux)
-                VStack {
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            if appState.isHeld {
-                                Label("HOLD · BLOQUEADO", systemImage: "lock.fill")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(MeterTheme.activeInk)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(MeterTheme.liquidIce, in: Capsule())
-                            }
-                            if appState.incidentMode {
-                                Label("INCIDENTE", systemImage: "sun.max.fill")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(MeterTheme.activeInk)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(MeterTheme.studioAmber, in: Capsule())
-                            }
-                            if sol.ndStopsApplied > 0.05 {
-                                Text("ND +\(String(format: "%.1f", sol.ndStopsApplied)) EV")
-                                    .monoNumeric(10, weight: .bold)
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(Color.black.opacity(0.68), in: Capsule())
-                            }
-                        }
-
-                        Spacer()
-
-                        // Mini Histogram overlay
-                        if appState.showHistogram && appState.isUsingCameraLive {
-                            HistogramView(
-                                bins: appState.liveReading.histogram,
-                                highlightClipPercent: appState.liveReading.highlightClipPercent,
-                                shadowClipPercent: appState.liveReading.shadowClipPercent
-                            )
-                            .frame(width: 112)
-                        }
-                    }
-
-                    Spacer()
-
-                    // Bottom overlay bar: Lux, Lenses, Incident toggle, Multi-Spot "+P"
-                    HStack(spacing: 6) {
-                        Text(Formatters.lux(sol.luxEstimate))
-                            .monoNumeric(10.5, weight: .semibold)
-                            .foregroundStyle(.white.opacity(0.92))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
-                            .background(Color.black.opacity(0.62), in: Capsule())
-
-                        if !appState.meterEngine.availableLenses.isEmpty {
-                            HStack(spacing: 3) {
-                                ForEach(appState.meterEngine.availableLenses) { lens in
-                                    let active = appState.meterEngine.activeLensID == lens.id
-                                    Button {
-                                        HapticsManager.tap()
-                                        appState.meterEngine.switchLens(to: lens.id)
-                                    } label: {
-                                        Text(lens.label)
-                                            .font(.system(size: 10.5, weight: active ? .bold : .medium))
-                                            .foregroundStyle(active ? MeterTheme.activeInk : .white)
-                                            .padding(.horizontal, 7)
-                                            .padding(.vertical, 4)
-                                            .background(
-                                                active ? Color.white : Color.clear,
-                                                in: Capsule()
-                                            )
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            .padding(2)
-                            .background(Color.black.opacity(0.62), in: Capsule())
-                        }
-
-                        Spacer(minLength: 2)
-
-                        // Incident mode quick toggle
+            // Physical Lens Switcher
+            if !appState.meterEngine.availableLenses.isEmpty {
+                HStack(spacing: 2) {
+                    ForEach(appState.meterEngine.availableLenses) { lens in
+                        let active = appState.meterEngine.activeLensID == lens.id
                         Button {
                             HapticsManager.tap()
-                            appState.incidentMode.toggle()
+                            appState.meterEngine.switchLens(to: lens.id)
                         } label: {
-                            Text(appState.incidentMode ? "Inc." : "Refl.")
-                                .font(.system(size: 10.5, weight: .bold))
-                                .foregroundStyle(appState.incidentMode ? MeterTheme.activeInk : .white)
+                            Text(lens.label)
+                                .font(.system(size: 10.5, weight: active ? .bold : .medium))
+                                .foregroundStyle(active ? MeterTheme.activeInk : .white)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 5)
-                                .background(
-                                    appState.incidentMode ? MeterTheme.studioAmber : Color.black.opacity(0.62),
-                                    in: Capsule()
-                                )
-                        }
-                        .buttonStyle(.plain)
-
-                        // Multi-Spot / Pipette Save Sample
-                        Button {
-                            appState.addMultiSpotSample()
-                        } label: {
-                            HStack(spacing: 3) {
-                                Image(systemName: "eyedropper.halffull")
-                                    .font(.system(size: 10.5, weight: .bold))
-                                Text("+P")
-                                    .font(.system(size: 10.5, weight: .bold))
-                            }
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
-                            .background(MeterTheme.studioOrange.opacity(0.9), in: Capsule())
+                                .background(active ? Color.white : Color.clear, in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(10)
+                .padding(3)
+                .studioCapsule(active: false, tintOpacity: 0.38)
             }
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        guard appState.meteringMode == .spot else { return }
-                        let nx = min(max(value.location.x / max(w, 1), 0.06), 0.94)
-                        let ny = min(max(value.location.y / max(h, 1), 0.06), 0.94)
-                        appState.spotPoint = CGPoint(x: nx, y: ny)
-                    }
-                    .onEnded { value in
-                        let nx = min(max(value.location.x / max(w, 1), 0.06), 0.94)
-                        let ny = min(max(value.location.y / max(h, 1), 0.06), 0.94)
-                        appState.spotPoint = CGPoint(x: nx, y: ny)
-                        if appState.isUsingCameraLive && !appState.isHeld {
-                            let sx = ny
-                            let sy = appState.meterEngine.isFrontCameraActive ? nx : (1.0 - nx)
-                            appState.meterEngine.focusAndExpose(at: CGPoint(x: sx, y: sy))
-                        }
-                    }
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.9)
-            )
+
+            Spacer(minLength: 2)
+
+            // Incident / Reflected toggle
+            Button {
+                HapticsManager.tap()
+                appState.incidentMode.toggle()
+            } label: {
+                Text(appState.incidentMode ? "Inc." : "Refl.")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(appState.incidentMode ? MeterTheme.activeInk : .white)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .studioCapsule(active: appState.incidentMode, color: MeterTheme.studioAmber, tintOpacity: 0.38)
+            }
+            .buttonStyle(.plain)
+
+            // Multi-Spot Pipette +P
+            Button {
+                appState.addMultiSpotSample()
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "eyedropper.halffull")
+                        .font(.system(size: 10, weight: .bold))
+                    Text("+P")
+                        .font(.system(size: 10.5, weight: .bold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .studioCapsule(active: false, tintOpacity: 0.42)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Guardar muestra Multi-Spot")
         }
-        .frame(height: 230)
     }
 
-    private func frameGuideOverlay(width: CGFloat, height: CGFloat, ratio: Double) -> some View {
-        let boxW = min(width * 0.92, height * 0.92 * CGFloat(ratio))
-        let boxH = boxW / CGFloat(ratio)
-        let clampedH = min(boxH, height * 0.90)
-        let finalW = clampedH * CGFloat(ratio)
-        return Rectangle()
-            .strokeBorder(Color.white.opacity(0.72), lineWidth: 1.2)
-            .frame(width: finalW, height: clampedH)
-            .allowsHitTesting(false)
-    }
+    // MARK: - Bottom Floating Liquid Glass Dock
 
-    // MARK: - Primary Readout Card
-
-    private func primaryReadoutCard(sol: ExposureSolution) -> some View {
-        VStack(spacing: 12) {
-            // Priority Mode pills + Metering Mode compact menu
+    private func bottomGlassDock(sol: ExposureSolution) -> some View {
+        VStack(spacing: 9) {
+            // Mode Pills (A/S/P/ISO/M) + Metering Menu
             HStack(spacing: 5) {
                 ForEach(ExposurePriorityMode.allCases) { mode in
                     let active = appState.priorityMode == mode
@@ -380,150 +431,119 @@ struct MeterScreen: View {
                         appState.priorityMode = mode
                     } label: {
                         Text(mode.code)
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundStyle(active ? MeterTheme.activeInk : MeterTheme.textSecondary)
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(active ? MeterTheme.activeInk : .white.opacity(0.85))
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                            .studioCapsule(active: active, color: .white)
+                            .padding(.vertical, 5.5)
+                            .background {
+                                if active {
+                                    Capsule().fill(Color.white)
+                                } else {
+                                    Capsule().fill(Color.white.opacity(0.08))
+                                }
+                            }
                     }
                     .buttonStyle(.plain)
                 }
-            }
 
-            // Metering Mode selector + Spot Angle selector
-            HStack(spacing: 6) {
-                ForEach(MeteringMode.allCases) { m in
-                    let active = appState.meteringMode == m
-                    Button {
-                        HapticsManager.tap()
-                        appState.meteringMode = m
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: m.icon)
-                                .font(.system(size: 10, weight: .bold))
-                            Text(m.label)
-                                .font(.system(size: 10.5, weight: active ? .bold : .medium))
+                Menu {
+                    Section("Modo de medición") {
+                        ForEach(MeteringMode.allCases) { m in
+                            Button {
+                                appState.meteringMode = m
+                            } label: {
+                                Label(m.label, systemImage: m.icon)
+                            }
                         }
-                        .foregroundStyle(active ? MeterTheme.studioOrange : MeterTheme.textSecondary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(
-                            active ? MeterTheme.studioOrange.opacity(0.16) : Color.white.opacity(0.05),
-                            in: Capsule()
-                        )
                     }
-                    .buttonStyle(.plain)
-                }
-
-                Spacer(minLength: 2)
-
-                if appState.meteringMode == .spot {
-                    Menu {
+                    Section("Ángulo puntual (Spot)") {
                         ForEach(SpotAngle.allCases) { angle in
-                            Button(angle.label) {
+                            Button("Spot \(angle.label)") {
+                                appState.meteringMode = .spot
                                 appState.spotAngle = angle
                             }
                         }
-                    } label: {
-                        Text(appState.spotAngle.label)
-                            .monoNumeric(10.5, weight: .bold)
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
-                            .studioCapsule(active: false)
                     }
-                } else {
-                    Text(appState.activeCamera.stopIncrement.shortLabel + " EV")
-                        .monoNumeric(10.5, weight: .bold)
-                        .foregroundStyle(MeterTheme.textMuted)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: appState.meteringMode.icon)
+                            .font(.system(size: 10.5, weight: .bold))
+                        if appState.meteringMode == .spot {
+                            Text(appState.spotAngle.label)
+                                .monoNumeric(9.5, weight: .bold)
+                        }
+                    }
+                    .foregroundStyle(MeterTheme.studioOrange)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5.5)
+                    .background(MeterTheme.studioOrange.opacity(0.18), in: Capsule())
                 }
             }
 
-            // Giant Aperture · Shutter · ISO Readout
-            HStack(alignment: .center, spacing: 0) {
-                readoutColumn(
+            // Tappable Hero Readout: f/ · t · ISO (tap to open floating dial!)
+            HStack(alignment: .center, spacing: 6) {
+                tappableParamTile(
                     label: "APERTURA",
                     value: Formatters.aperture(sol.aperture),
-                    highlight: appState.priorityMode == .shutterPriority || appState.priorityMode == .exposurePriority,
+                    isSelected: activeDial == .aperture,
+                    isCalculated: appState.priorityMode == .shutterPriority || appState.priorityMode == .exposurePriority,
                     isClamped: sol.isApertureClamped
-                )
+                ) {
+                    toggleDial(.aperture)
+                }
 
-                Divider().frame(height: 44).overlay(Color.white.opacity(0.15))
-
-                readoutColumn(
-                    label: sol.isReciprocityActive ? "VELOCIDAD (RECIP.)" : "VELOCIDAD",
+                tappableParamTile(
+                    label: sol.isReciprocityActive ? "RECIPROCIDAD" : "VELOCIDAD",
                     value: Formatters.shutter(sol.correctedShutterSeconds),
-                    highlight: appState.priorityMode == .aperturePriority,
+                    isSelected: activeDial == .shutter,
+                    isCalculated: appState.priorityMode == .aperturePriority,
                     isClamped: sol.isShutterClamped
-                )
+                ) {
+                    toggleDial(.shutter)
+                }
 
-                Divider().frame(height: 44).overlay(Color.white.opacity(0.15))
-
-                readoutColumn(
+                tappableParamTile(
                     label: appState.activeFilm.pushPullStops != 0
-                        ? "ISO (\(Formatters.signedEV(appState.activeFilm.pushPullStops)))"
+                        ? "ISO \(Formatters.signedEV(appState.activeFilm.pushPullStops))"
                         : "ISO",
                     value: Formatters.iso(sol.effectiveISO),
-                    highlight: appState.priorityMode == .isoPriority,
+                    isSelected: activeDial == .iso,
+                    isCalculated: appState.priorityMode == .isoPriority,
                     isClamped: sol.isISOClamped
-                )
-            }
-            .padding(.vertical, 4)
-
-            // Reciprocity + Bulb Timer row (when long exposure active)
-            if sol.isReciprocityActive || sol.isBulb {
-                HStack(spacing: 8) {
-                    if sol.isReciprocityActive {
-                        Text("Sin recip.: \(Formatters.shutter(sol.shutterSeconds)) → \(Formatters.shutter(sol.correctedShutterSeconds))")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(MeterTheme.studioAmber)
-                    }
-                    Spacer()
-                    if sol.isBulb {
-                        Button {
-                            HapticsManager.tap()
-                            appState.bulbSheetPresented = true
-                        } label: {
-                            Label("Timer Bulb", systemImage: "timer")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(MeterTheme.activeInk)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(MeterTheme.studioOrange, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
+                ) {
+                    toggleDial(.iso)
                 }
             }
 
-            // Analog EV Needle Scale Bar
+            // Ultra-slim EV Scale Bar
             EVScaleBar(
                 deltaEV: sol.exposureDeltaEV,
+                showZones: false,
                 label: appState.priorityMode == .manual
-                    ? "AGUJA MANUAL (ZONA \(sol.zoneLabel))"
+                    ? "AGUJA MANUAL · ZONA \(sol.zoneLabel)"
                     : appState.priorityMode.shortHint.uppercased()
             )
 
-            // Primary Action Row: HOLD / Flash? / Save Log
-            HStack(spacing: 8) {
+            // Primary Action Row
+            HStack(spacing: 7) {
                 Button {
                     appState.toggleHold()
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         Image(systemName: appState.isHeld ? "lock.fill" : "lock.open.fill")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 12, weight: .bold))
                         Text(appState.isHeld ? "MEDIR" : "HOLD")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 12.5, weight: .bold))
                             .tracking(0.8)
                     }
                     .foregroundStyle(MeterTheme.activeInk)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, 10.5)
                     .studioCapsule(active: true, color: appState.isHeld ? MeterTheme.liquidIce : .white)
                 }
                 .buttonStyle(.plain)
 
-                // Quick ¿Flash? pill
+                // Quick ¿Flash? Toggle
                 Button {
                     if appState.flashIntent == .useFlash {
                         appState.setFlashIntent(.noFlash)
@@ -531,97 +551,195 @@ struct MeterScreen: View {
                         appState.setFlashIntent(.useFlash)
                     }
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 4) {
                         Image(systemName: appState.flashIntent == .useFlash ? "bolt.fill" : "bolt.slash")
-                            .font(.system(size: 12.5, weight: .bold))
-                        Text(flashPillText)
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.system(size: 11.5, weight: .bold))
+                        Text(flashPillLabel)
+                            .font(.system(size: 11.5, weight: .bold))
                     }
                     .foregroundStyle(appState.flashIntent == .useFlash ? MeterTheme.activeInk : .white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10.5)
                     .studioCapsule(
                         active: appState.flashIntent == .useFlash,
-                        color: MeterTheme.studioOrange
+                        color: MeterTheme.studioOrange,
+                        tintOpacity: 0.42
                     )
                 }
                 .buttonStyle(.plain)
 
-                // Save to Log
+                // Bulb Timer button when exposure >= 1s
+                if sol.isBulb {
+                    Button {
+                        HapticsManager.tap()
+                        appState.bulbSheetPresented = true
+                    } label: {
+                        Image(systemName: "timer")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(MeterTheme.activeInk)
+                            .frame(width: 40, height: 39)
+                            .studioCapsule(active: true, color: MeterTheme.studioAmber)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Abrir temporizador Bulb")
+                }
+
+                // Save Reading
                 Button {
                     HapticsManager.tap()
                     noteDraft = ""
                     showSaveNoteSheet = true
                 } label: {
                     Image(systemName: "bookmark.fill")
-                        .font(.system(size: 13.5, weight: .bold))
+                        .font(.system(size: 12.5, weight: .bold))
                         .foregroundStyle(.white)
-                        .frame(width: 44, height: 42)
-                        .studioCapsule(active: false)
+                        .frame(width: 40, height: 39)
+                        .studioCapsule(active: false, tintOpacity: 0.42)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Guardar en Registro")
+                .accessibilityLabel("Guardar lectura en registro")
             }
         }
-        .padding(14)
-        .studioCard(cornerRadius: 22)
+        .padding(12)
+        .studioCard(cornerRadius: 26, tintOpacity: 0.36)
     }
 
-    private var flashPillText: String {
+    private func tappableParamTile(
+        label: String,
+        value: String,
+        isSelected: Bool,
+        isCalculated: Bool,
+        isClamped: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 1.5) {
+                Text(label)
+                    .font(.system(size: 8.5, weight: .bold))
+                    .tracking(0.6)
+                    .foregroundStyle(isClamped ? MeterTheme.alertRed : (isCalculated ? MeterTheme.studioOrange : MeterTheme.textMuted))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+
+                Text(value)
+                    .monoNumeric(23, weight: .bold)
+                    .foregroundStyle(isClamped ? MeterTheme.alertRed : (isCalculated ? MeterTheme.studioOrange : .white))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(isSelected ? MeterTheme.studioOrange.opacity(0.20) : Color.white.opacity(0.05))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(
+                        isSelected ? MeterTheme.studioOrange.opacity(0.85) : Color.white.opacity(0.10),
+                        lineWidth: isSelected ? 1.1 : 0.7
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func toggleDial(_ target: ActiveDial) {
+        HapticsManager.tap()
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+            activeDial = (activeDial == target) ? nil : target
+        }
+    }
+
+    private var flashPillLabel: String {
         switch appState.flashIntent {
         case .undecided: return "¿Flash?"
-        case .noFlash: return "Sin Flash"
-        case .useFlash: return "Flash ON"
+        case .noFlash: return "Ambiente"
+        case .useFlash: return "Flash"
         }
     }
 
-    private func readoutColumn(label: String, value: String, highlight: Bool, isClamped: Bool) -> some View {
-        VStack(spacing: 3) {
-            Text(label)
-                .font(.system(size: 9, weight: .bold))
-                .tracking(0.8)
-                .foregroundStyle(isClamped ? MeterTheme.alertRed : (highlight ? MeterTheme.studioOrange : MeterTheme.textMuted))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+    // MARK: - Floating Dial Drawer
 
-            Text(value)
-                .monoNumeric(26, weight: .bold)
-                .foregroundStyle(isClamped ? MeterTheme.alertRed : (highlight ? MeterTheme.studioOrange : .white))
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
+    private func floatingDialDrawer(for dial: ActiveDial) -> some View {
+        VStack(spacing: 6) {
+            switch dial {
+            case .aperture:
+                PrecisionDial(
+                    title: "Apertura (Toca fuera para cerrar)",
+                    valueLabel: Formatters.aperture(appState.desiredAperture),
+                    accent: MeterTheme.studioOrange,
+                    normalizedValue: indexBinding(value: $appState.desiredAperture, scale: appState.apertureScale),
+                    stepCount: max(appState.apertureScale.count - 1, 1),
+                    subtitle: appState.activeLens.name
+                )
+            case .shutter:
+                PrecisionDial(
+                    title: appState.priorityMode == .exposurePriority ? "Par EV (t ↔ f/)" : "Velocidad",
+                    valueLabel: Formatters.shutter(appState.desiredShutter),
+                    accent: appState.priorityMode == .exposurePriority ? MeterTheme.liquidIce : MeterTheme.studioOrange,
+                    normalizedValue: indexBinding(value: $appState.desiredShutter, scale: appState.shutterScale),
+                    stepCount: max(appState.shutterScale.count - 1, 1),
+                    subtitle: "X-Sync \(Formatters.shutter(appState.activeCamera.maxXSyncSeconds))"
+                )
+            case .iso:
+                PrecisionDial(
+                    title: "ISO",
+                    valueLabel: "ISO \(Formatters.iso(appState.desiredISO))",
+                    accent: .white,
+                    normalizedValue: indexBinding(value: $appState.desiredISO, scale: appState.isoScale),
+                    stepCount: max(appState.isoScale.count - 1, 1),
+                    subtitle: appState.activeFilm.name
+                )
+            case .evManual:
+                VStack(spacing: 6) {
+                    HStack {
+                        Text("EV MANUAL (SIN CÁMARA)")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(MeterTheme.liquidIce)
+                        Spacer()
+                        Text("EV \(Formatters.ev(appState.manualFallbackEV))")
+                            .monoNumeric(14, weight: .bold)
+                            .foregroundStyle(.white)
+                    }
+                    Slider(value: $appState.manualFallbackEV, in: -4.0...18.0, step: 0.3)
+                        .tint(MeterTheme.liquidIce)
+                }
+                .padding(14)
+                .studioCard(cornerRadius: 20, tintOpacity: 0.44)
+            }
         }
-        .frame(maxWidth: .infinity)
     }
 
-    // MARK: - Inline Flash Question & Balanced Suggestion Card
+    // MARK: - Floating Flash Prompt & Compact Suggestion Pill
 
     @ViewBuilder
-    private func flashAssistantInlineCard(sol: ExposureSolution, flashRec: FlashRecommendation) -> some View {
-        if appState.flashIntent == .undecided || appState.showFlashPromptBanner {
-            VStack(alignment: .leading, spacing: 10) {
+    private func floatingFlashOverlay(flashRec: FlashRecommendation) -> some View {
+        if appState.showFlashPromptBanner {
+            VStack(spacing: 9) {
                 HStack(spacing: 8) {
                     Image(systemName: "bolt.circle.fill")
                         .font(.system(size: 20))
                         .foregroundStyle(MeterTheme.studioOrange)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 1.5) {
                         Text("¿Usarás flash en esta toma?")
-                            .font(.system(size: 14.5, weight: .bold))
+                            .font(.system(size: 13.5, weight: .bold))
                             .foregroundStyle(.white)
-                        Text("Calculo al instante la potencia y parámetros equilibrados según la luz medida.")
-                            .font(.system(size: 11.5))
+                        Text("Te sugiero potencia, gel y balance según la luz medida.")
+                            .font(.system(size: 11))
                             .foregroundStyle(MeterTheme.textSecondary)
                     }
+                    Spacer()
                 }
-
                 HStack(spacing: 8) {
                     Button {
                         appState.setFlashIntent(.useFlash)
                     } label: {
                         Label("Sí, usar flash", systemImage: "bolt.fill")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 12.5, weight: .bold))
                             .foregroundStyle(MeterTheme.activeInk)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
+                            .padding(.vertical, 8.5)
                             .studioCapsule(active: true, color: MeterTheme.studioOrange)
                     }
                     .buttonStyle(.plain)
@@ -630,268 +748,127 @@ struct MeterScreen: View {
                         appState.setFlashIntent(.noFlash)
                     } label: {
                         Text("Solo ambiente")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .studioCapsule(active: false)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(14)
-            .studioCard(cornerRadius: 20, accentBorder: MeterTheme.studioOrange)
-        } else if appState.flashIntent == .useFlash {
-            VStack(spacing: 11) {
-                HStack {
-                    Label("SUGERENCIA EQUILIBRADA CON FLASH", systemImage: "bolt.fill")
-                        .font(.system(size: 10.5, weight: .bold))
-                        .tracking(0.8)
-                        .foregroundStyle(MeterTheme.studioOrange)
-                    Spacer()
-                    Button {
-                        appState.setFlashIntent(.noFlash)
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(MeterTheme.textMuted)
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                // Balanced Flash Readout
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("POTENCIA FLASH")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(MeterTheme.textMuted)
-                        HStack(alignment: .firstTextBaseline, spacing: 5) {
-                            Text(flashRec.powerBaseFraction)
-                                .monoNumeric(28, weight: .bold)
-                                .foregroundStyle(flashRec.isWithinPowerRange ? MeterTheme.studioOrange : MeterTheme.alertRed)
-                            Text(flashRec.powerTrimLabel)
-                                .monoNumeric(13, weight: .semibold)
-                                .foregroundStyle(MeterTheme.textSecondary)
-                        }
-                    }
-
-                    Spacer()
-
-                    VStack(alignment: .trailing, spacing: 3) {
-                        Text(flashRec.isSyncSafe
-                             ? (flashRec.isUsingHSS ? "HSS ACTIVO" : "X-SYNC OK")
-                             : "EXCEDE X-SYNC")
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundStyle(MeterTheme.activeInk)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(
-                                flashRec.isSyncSafe
-                                    ? (flashRec.isUsingHSS ? MeterTheme.liquidIce : MeterTheme.safeGreen)
-                                    : MeterTheme.alertRed,
-                                in: Capsule()
-                            )
-
-                        Text("Gel: \(flashRec.gel.shortCode)")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(MeterTheme.textPrimary)
-                    }
-                }
-
-                // Quick balance style chips
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(FlashAmbientBalance.allCases.filter { $0 != .custom }) { preset in
-                            let active = appState.flashBalance == preset
-                            Button {
-                                HapticsManager.tap()
-                                appState.flashBalance = preset
-                            } label: {
-                                Text(preset.shortLabel)
-                                    .font(.system(size: 11, weight: active ? .bold : .medium))
-                                    .foregroundStyle(active ? MeterTheme.activeInk : .white)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .studioCapsule(active: active, color: MeterTheme.studioAmber)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                // Quick distance slider + modifier
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("DISTANCIA: \(Formatters.distance(appState.flashDistanceMeters, unit: appState.distanceUnit))")
-                            .monoNumeric(10.5, weight: .bold)
-                            .foregroundStyle(MeterTheme.textSecondary)
-                        Slider(value: $appState.flashDistanceMeters, in: 0.5...12.0, step: 0.1)
-                            .tint(MeterTheme.studioOrange)
-                    }
-
-                    Menu {
-                        ForEach(FlashModifier.allCases) { mod in
-                            Button("\(mod.label) (-\(String(format: "%.1f", mod.defaultLossEV)) EV)") {
-                                appState.flashModifier = mod
-                            }
-                        }
-                    } label: {
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text("MODIF.")
-                                .font(.system(size: 8.5, weight: .bold))
-                                .foregroundStyle(MeterTheme.textMuted)
-                            Text(appState.flashModifier.label)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-                    }
-                }
-
-                if let firstTip = flashRec.tips.first {
-                    Text(firstTip)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(MeterTheme.textSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-
-                // Action buttons
-                HStack(spacing: 8) {
-                    Button {
-                        appState.applyAutoBalanceFlash()
-                    } label: {
-                        Label("Auto-Equilibrar", systemImage: "wand.and.stars")
-                            .font(.system(size: 12.5, weight: .bold))
-                            .foregroundStyle(MeterTheme.activeInk)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
-                            .studioCapsule(active: true, color: MeterTheme.studioOrange)
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        HapticsManager.tap()
-                        appState.selectedTab = .flash
-                    } label: {
-                        Label("Laboratorio Flash", systemImage: "arrow.right")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
-                            .studioCapsule(active: false)
+                            .padding(.vertical, 8.5)
+                            .studioCapsule(active: false, tintOpacity: 0.45)
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(14)
-            .studioCard(cornerRadius: 20, accentBorder: MeterTheme.studioOrange)
+            .padding(12)
+            .studioCard(cornerRadius: 20, tintOpacity: 0.42, accentBorder: MeterTheme.studioOrange)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else if appState.flashIntent == .useFlash {
+            HStack(spacing: 8) {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(flashRec.isWithinPowerRange ? MeterTheme.studioOrange : MeterTheme.alertRed)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(flashRec.powerLabel) · Gel \(flashRec.gel.shortCode)")
+                        .monoNumeric(12, weight: .bold)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text("\(flashRec.isSyncSafe ? (flashRec.isUsingHSS ? "HSS" : "X-Sync OK") : "Excede X-Sync") · \(Formatters.distance(flashRec.distanceMeters, unit: appState.distanceUnit)) · \(appState.flashBalance.shortLabel)")
+                        .font(.system(size: 10))
+                        .foregroundStyle(flashRec.isSyncSafe ? MeterTheme.textSecondary : MeterTheme.alertRed)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 2)
+
+                Button {
+                    appState.applyAutoBalanceFlash()
+                } label: {
+                    Text("Equilibrar")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(MeterTheme.activeInk)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .studioCapsule(active: true, color: MeterTheme.studioOrange)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    HapticsManager.tap()
+                    appState.selectedTab = .flash
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 26, height: 26)
+                        .background(Color.white.opacity(0.14), in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8.5)
+            .studioCard(cornerRadius: 18, tintOpacity: 0.42, accentBorder: MeterTheme.studioOrange)
         }
     }
 
-    // MARK: - Multi-Spot Strip
+    // MARK: - Multi-Spot Floating Strip
 
-    private var multiSpotStrip: some View {
+    private var floatingMultiSpotStrip: some View {
         let refEV = appState.effectiveRawEV100
-        return VStack(spacing: 8) {
-            HStack {
-                Text("MULTI-SPOT · RANGO \(Formatters.ev(appState.multiSpotSpreadEV())) EV")
-                    .font(.system(size: 10, weight: .bold))
-                    .tracking(0.9)
-                    .foregroundStyle(MeterTheme.studioAmber)
-                Spacer()
-                Button(appState.useMultiSpotAverage ? "Promedio ON" : "Usar prom.") {
-                    appState.useMultiSpotAverage.toggle()
-                }
-                .font(.system(size: 10.5, weight: .bold))
-                .foregroundStyle(appState.useMultiSpotAverage ? MeterTheme.safeGreen : .white)
-
-                Button("Limpiar") {
-                    appState.clearMultiSpotSamples()
-                }
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(MeterTheme.textMuted)
-                .padding(.leading, 8)
-            }
-
+        return HStack(spacing: 6) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     ForEach(appState.multiSpotSamples) { sample in
                         let zoneIdx = Int(sample.zoneRelative(to: refEV).rounded())
-                        VStack(spacing: 2) {
+                        HStack(spacing: 4) {
                             Text(sample.label)
                                 .font(.system(size: 9.5, weight: .bold))
                                 .foregroundStyle(MeterTheme.studioOrange)
-                            Text("EV \(Formatters.ev(sample.ev100))")
-                                .monoNumeric(11, weight: .semibold)
+                            Text("Z\(ExposureSolution.romanZone(zoneIdx))")
+                                .monoNumeric(9.5, weight: .bold)
                                 .foregroundStyle(.white)
-                            Text("Zona \(ExposureSolution.romanZone(zoneIdx))")
-                                .font(.system(size: 9.5))
-                                .foregroundStyle(MeterTheme.textSecondary)
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(Color.white.opacity(0.10), in: Capsule())
                     }
                 }
             }
+
+            Text("Δ\(Formatters.ev(appState.multiSpotSpreadEV()))")
+                .monoNumeric(10, weight: .bold)
+                .foregroundStyle(MeterTheme.studioAmber)
+
+            Button(appState.useMultiSpotAverage ? "Prom ON" : "Prom") {
+                appState.useMultiSpotAverage.toggle()
+            }
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(appState.useMultiSpotAverage ? MeterTheme.safeGreen : .white)
+
+            Button {
+                appState.clearMultiSpotSamples()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(MeterTheme.textMuted)
+            }
+            .buttonStyle(.plain)
         }
-        .padding(12)
-        .studioCard(cornerRadius: 18)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .studioCapsule(active: false, tintOpacity: 0.42)
     }
 
-    // MARK: - Precision Dials Stack
+    // MARK: - Helpers
 
-    private func dialsStack(sol: ExposureSolution) -> some View {
-        VStack(spacing: 9) {
-            if appState.priorityMode == .aperturePriority
-                || appState.priorityMode == .isoPriority
-                || appState.priorityMode == .manual {
-                PrecisionDial(
-                    title: "Apertura",
-                    valueLabel: Formatters.aperture(appState.desiredAperture),
-                    accent: MeterTheme.studioOrange,
-                    normalizedValue: indexBinding(
-                        value: $appState.desiredAperture,
-                        scale: appState.apertureScale
-                    ),
-                    stepCount: max(appState.apertureScale.count - 1, 1),
-                    subtitle: "\(appState.activeLens.name)"
-                )
-            }
-
-            if appState.priorityMode == .shutterPriority
-                || appState.priorityMode == .exposurePriority
-                || appState.priorityMode == .isoPriority
-                || appState.priorityMode == .manual {
-                PrecisionDial(
-                    title: appState.priorityMode == .exposurePriority ? "Par EV (t ↔ f/)" : "Velocidad",
-                    valueLabel: Formatters.shutter(appState.desiredShutter),
-                    accent: appState.priorityMode == .exposurePriority ? MeterTheme.liquidIce : MeterTheme.studioOrange,
-                    normalizedValue: indexBinding(
-                        value: $appState.desiredShutter,
-                        scale: appState.shutterScale
-                    ),
-                    stepCount: max(appState.shutterScale.count - 1, 1),
-                    subtitle: "X-Sync \(Formatters.shutter(appState.activeCamera.maxXSyncSeconds))"
-                )
-            }
-
-            if appState.priorityMode != .isoPriority {
-                PrecisionDial(
-                    title: "ISO",
-                    valueLabel: "ISO \(Formatters.iso(appState.desiredISO))",
-                    accent: .white,
-                    normalizedValue: indexBinding(
-                        value: $appState.desiredISO,
-                        scale: appState.isoScale
-                    ),
-                    stepCount: max(appState.isoScale.count - 1, 1),
-                    subtitle: appState.activeFilm.name
-                )
-            }
-        }
+    private func frameGuideOverlay(width: CGFloat, height: CGFloat, ratio: Double) -> some View {
+        let boxW = min(width * 0.90, height * 0.62 * CGFloat(ratio))
+        let boxH = boxW / CGFloat(ratio)
+        let clampedH = min(boxH, height * 0.60)
+        let finalW = clampedH * CGFloat(ratio)
+        return Rectangle()
+            .strokeBorder(Color.white.opacity(0.65), lineWidth: 1.1)
+            .frame(width: finalW, height: clampedH)
+            .position(x: width * 0.5, y: height * 0.42)
+            .allowsHitTesting(false)
     }
 
     private func indexBinding(value: Binding<Double>, scale: [Double]) -> Binding<Double> {
@@ -913,23 +890,6 @@ struct MeterScreen: View {
         )
     }
 
-    private var manualEVFallbackCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("EV MANUAL (SIMULACIÓN / SIN CÁMARA)")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(MeterTheme.liquidIce)
-                Spacer()
-                Text("EV \(Formatters.ev(appState.manualFallbackEV))")
-                    .monoNumeric(13, weight: .bold)
-            }
-            Slider(value: $appState.manualFallbackEV, in: -4.0...18.0, step: 0.3)
-                .tint(MeterTheme.liquidIce)
-        }
-        .padding(14)
-        .studioCard(cornerRadius: 18)
-    }
-
     private var saveNoteSheet: some View {
         VStack(spacing: 16) {
             Text("Guardar Lectura en Registro")
@@ -948,13 +908,11 @@ struct MeterScreen: View {
                 .padding(.horizontal, 18)
 
             HStack(spacing: 10) {
-                Button("Cancelar") {
-                    showSaveNoteSheet = false
-                }
-                .foregroundStyle(MeterTheme.textSecondary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .studioCapsule(active: false)
+                Button("Cancelar") { showSaveNoteSheet = false }
+                    .foregroundStyle(MeterTheme.textSecondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .studioCapsule(active: false)
 
                 Button("Guardar") {
                     appState.saveCurrentLogEntry(note: noteDraft)
@@ -987,7 +945,7 @@ private struct MeterToolsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Compensación de Exposición (EV)") {
+                Section {
                     HStack {
                         Text("Compensación")
                         Spacer()
@@ -997,9 +955,13 @@ private struct MeterToolsSheet: View {
                     }
                     Slider(value: $appState.exposureCompEV, in: -4.0...4.0, step: 0.3)
                         .tint(MeterTheme.studioOrange)
+                } header: {
+                    Text("Compensación de Exposición (EV)")
+                } footer: {
+                    Text("Desplaza intencionalmente la lectura para sobreexponer (+) o subexponer (-) la escena.")
                 }
 
-                Section("Filtros ND y Densidad Óptica (OD)") {
+                Section {
                     Picker("Preset de filtro", selection: $appState.ndPreset) {
                         ForEach(NDFilterPreset.allCases) { preset in
                             Text(preset == .none
@@ -1030,9 +992,13 @@ private struct MeterToolsSheet: View {
                         Slider(value: $appState.customNDStops, in: 0.0...16.0, step: 0.5)
                             .tint(MeterTheme.studioOrange)
                     }
+                } header: {
+                    Text("Filtros ND y Densidad Óptica (OD)")
+                } footer: {
+                    Text("Compensa automáticamente la pérdida de luz de filtros neutros, polarizadores o pilas ND.")
                 }
 
-                Section("Factor de Fuelle (Macro / Gran Formato)") {
+                Section {
                     Toggle("Activar extensión de fuelle", isOn: $appState.bellowsEnabled)
                     if appState.bellowsEnabled {
                         HStack {
@@ -1052,9 +1018,13 @@ private struct MeterToolsSheet: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                } header: {
+                    Text("Factor de Fuelle (Macro / Gran Formato)")
+                } footer: {
+                    Text("Calcula los pasos extra requeridos cuando la extensión del fuelle supera la focal del objetivo.")
                 }
 
-                Section("Visor y Guías") {
+                Section {
                     Picker("Marco de encuadre", selection: $appState.frameGuide) {
                         ForEach(FrameGuide.allCases) { guide in
                             Text(guide.label).tag(guide)
@@ -1062,9 +1032,13 @@ private struct MeterToolsSheet: View {
                     }
                     Toggle("Mostrar histograma", isOn: $appState.showHistogram)
                     Toggle("Aviso visual de recorte (clipping)", isOn: $appState.showClippingOverlay)
+                } header: {
+                    Text("Visor Full-Screen y Guías")
+                } footer: {
+                    Text("Previsualiza proporciones de cámaras analógicas o cine sobre el monitor vertical completo.")
                 }
 
-                Section("Calibración del Sensor") {
+                Section {
                     HStack {
                         Text("Offset reflejada")
                         Spacer()
@@ -1087,14 +1061,33 @@ private struct MeterToolsSheet: View {
                         appState.calibrationOffsetEV = 0.0
                         appState.incidentOffsetEV = 0.0
                     }
+                } header: {
+                    Text("Calibración del Sensor")
+                } footer: {
+                    Text("Iguala la lectura del iPhone contra tu cámara principal o exposímetro de mano.")
                 }
 
-                Section("Asistente de Flash") {
+                Section {
                     Toggle("Preguntar si usaré flash al bloquear (HOLD)", isOn: $appState.askFlashOnHold)
+                } header: {
+                    Text("Asistente de Flash")
+                }
+
+                Section {
+                    HStack {
+                        Text("Versión")
+                        Spacer()
+                        Text(AppInfo.versionDisplay)
+                            .monoNumeric(12.5, weight: .semibold)
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(AppInfo.copyrightLine)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(MeterTheme.oledBlack)
+            .background(StudioGradientBackdrop())
             .navigationTitle("Ajustes de Medición")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

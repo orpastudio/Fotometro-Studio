@@ -7,7 +7,7 @@ enum StudioTab: String, CaseIterable, Identifiable {
     case meter
     case flash
     case profiles
-    case log
+    case guide
 
     var id: String { rawValue }
 
@@ -15,8 +15,8 @@ enum StudioTab: String, CaseIterable, Identifiable {
         switch self {
         case .meter: return "Medir"
         case .flash: return "Flash"
-        case .profiles: return "Perfiles"
-        case .log: return "Registro"
+        case .profiles: return "Equipo"
+        case .guide: return "Guía"
         }
     }
 
@@ -25,15 +25,23 @@ enum StudioTab: String, CaseIterable, Identifiable {
         case .meter: return "viewfinder"
         case .flash: return "bolt.fill"
         case .profiles: return "camera.aperture"
-        case .log: return "list.bullet.rectangle"
+        case .guide: return "book.pages.fill"
         }
     }
+}
+
+enum GuideSubTab: String, CaseIterable, Identifiable {
+    case docs = "Documentación"
+    case log = "Registro"
+
+    var id: String { rawValue }
 }
 
 @MainActor
 final class AppState: ObservableObject {
     // MARK: - Navigation
     @Published var selectedTab: StudioTab = .meter
+    @Published var guideSubTab: GuideSubTab = .docs
 
     // MARK: - Camera / Engine
     let meterEngine = LightMeterEngine()
@@ -447,6 +455,14 @@ final class AppState: ObservableObject {
     func exportLogText() -> String {
         guard !logEntries.isEmpty else { return "Sin lecturas guardadas." }
         return logEntries.map { $0.readableBlock() }.joined(separator: "\n\n")
+    }
+
+    func openDocumentation() {
+        HapticsManager.tap()
+        guideSubTab = .docs
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+            selectedTab = .guide
+        }
     }
 
     func showToast(_ message: String) {

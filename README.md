@@ -72,3 +72,10 @@ GitHub Actions compila automáticamente el `.ipa` en `macos-latest` usando **Xco
 - **SideStore (alternativa sugerida):** tras la configuración inicial, permite renovar el certificado directamente desde tu iPhone por Wi-Fi sin conectar al PC cada 7 días.
 
 *(Requiere tener activo **Ajustes → Privacidad y seguridad → Modo de desarrollador** en el iPhone.)*
+
+---
+
+## Versión y Copyright
+
+- **Versión:** `v1.1` (compilación automática incremental en GitHub Actions)
+- **Copyright:** `© 2026 ORPA Studio · Todos los derechos reservados`

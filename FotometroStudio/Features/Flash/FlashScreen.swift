@@ -8,93 +8,115 @@ struct FlashScreen: View {
         let sol = appState.solution
         let rec = appState.flashRecommendation
 
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 13) {
-                headerBar(sol: sol)
+        NavigationStack {
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 13) {
+                    headerCard(sol: sol)
 
-                heroPowerCard(rec: rec, sol: sol)
+                    heroPowerCard(rec: rec, sol: sol)
 
-                // Warnings & action tips
-                if !rec.warnings.isEmpty {
-                    warningsCard(rec: rec)
+                    if !rec.warnings.isEmpty {
+                        warningsCard(rec: rec)
+                    }
+
+                    ratioBalanceCard(rec: rec)
+
+                    gelCard(rec: rec)
+
+                    flashControlsCard(rec: rec)
+
+                    inverseSquarePreviewCard
                 }
-
-                // Visual Subject vs Background exposure balance bar
-                ratioBalanceCard(rec: rec)
-
-                // Color Gel Recommendation (CTO / CTB)
-                gelCard(rec: rec)
-
-                // Controls: Flash Profile, Distance, Modifier, Creative Balance, HSS
-                flashControlsCard(rec: rec)
-
-                // Quick Inverse Square Law & Multi-Light Ratio card
-                inverseSquarePreviewCard
+                .padding(.horizontal, 14)
+                .padding(.top, 6)
+                .padding(.bottom, 108)
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 18)
-        }
-        .background(MeterTheme.oledBlack.ignoresSafeArea())
-        .sheet(isPresented: $showInverseSheet) {
-            InverseSquareSheet()
-                .environmentObject(appState)
-                .presentationDetents([.large])
-                .presentationBackground(MeterTheme.oledBlack)
+            .background(StudioGradientBackdrop(accent: MeterTheme.studioAmber))
+            .navigationTitle("Laboratorio de Flash")
+            .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $showInverseSheet) {
+                InverseSquareSheet()
+                    .environmentObject(appState)
+                    .presentationDetents([.large])
+                    .presentationBackground(MeterTheme.oledBlack)
+            }
         }
     }
 
-    // MARK: - Header
+    // MARK: - Editorial Header Card
 
-    private func headerBar(sol: ExposureSolution) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("LABORATORIO DE FLASH")
-                    .font(.system(size: 11, weight: .bold))
-                    .tracking(1.3)
-                    .foregroundStyle(MeterTheme.studioOrange)
-                Text("Base ambiente: EV \(Formatters.ev(sol.ev100Effective)) · \(Formatters.kelvin(appState.effectiveKelvin))")
-                    .monoNumeric(12, weight: .medium)
-                    .foregroundStyle(MeterTheme.textSecondary)
+    private func headerCard(sol: ExposureSolution) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            Image("doc_flash_hero")
+                .resizable()
+                .aspectRatio(contentMode: .fill)
+                .frame(height: 112)
+                .clipped()
+
+            LinearGradient(
+                colors: [Color.black.opacity(0.20), Color.black.opacity(0.78), Color.black.opacity(0.92)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            HStack(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("LUZ AMBIENTE ENLAZADA")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .tracking(1.2)
+                        .foregroundStyle(MeterTheme.studioOrange)
+                    Text("EV \(Formatters.ev(sol.ev100Effective)) · \(Formatters.kelvin(appState.effectiveKelvin))")
+                        .monoNumeric(16, weight: .bold)
+                        .foregroundStyle(.white)
+                    Text("Calcula potencia, sincronización y gel según la luz medida en tiempo real.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(MeterTheme.textSecondary)
+                }
+                Spacer(minLength: 8)
+                Button {
+                    appState.setFlashIntent(appState.flashIntent == .useFlash ? .noFlash : .useFlash)
+                } label: {
+                    Text(appState.flashIntent == .useFlash ? "ACTIVO" : "ACTIVAR")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(appState.flashIntent == .useFlash ? MeterTheme.activeInk : .white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .studioCapsule(active: appState.flashIntent == .useFlash, color: MeterTheme.studioOrange)
+                }
+                .buttonStyle(.plain)
             }
-            Spacer()
-            Button {
-                appState.setFlashIntent(appState.flashIntent == .useFlash ? .noFlash : .useFlash)
-            } label: {
-                Text(appState.flashIntent == .useFlash ? "ACTIVO" : "ACTIVAR")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(appState.flashIntent == .useFlash ? MeterTheme.activeInk : .white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .studioCapsule(active: appState.flashIntent == .useFlash, color: MeterTheme.studioOrange)
-            }
-            .buttonStyle(.plain)
+            .padding(14)
         }
+        .frame(height: 112)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.9)
+        )
     }
 
     // MARK: - Hero Flash Power Card
 
     private func heroPowerCard(rec: FlashRecommendation, sol: ExposureSolution) -> some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 13) {
+            SectionHintHeader(
+                title: "Potencia Recomendada",
+                subtitle: "Ajusta tu flash a esta fracción para lograr el equilibrio elegido con la luz ambiente."
+            )
+
             HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("POTENCIA RECOMENDADA")
-                        .font(.system(size: 10, weight: .bold))
-                        .tracking(1.1)
-                        .foregroundStyle(MeterTheme.textMuted)
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(rec.powerBaseFraction)
-                            .monoNumeric(48, weight: .bold)
-                            .foregroundStyle(rec.isWithinPowerRange ? MeterTheme.studioOrange : MeterTheme.alertRed)
-                        Text(rec.powerTrimLabel)
-                            .monoNumeric(18, weight: .bold)
-                            .foregroundStyle(.white.opacity(0.85))
-                    }
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(rec.powerBaseFraction)
+                        .monoNumeric(48, weight: .bold)
+                        .foregroundStyle(rec.isWithinPowerRange ? MeterTheme.studioOrange : MeterTheme.alertRed)
+                    Text(rec.powerTrimLabel)
+                        .monoNumeric(18, weight: .bold)
+                        .foregroundStyle(.white.opacity(0.85))
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 5) {
                     Text(rec.isSyncSafe ? (rec.isUsingHSS ? "HSS" : "X-SYNC OK") : "SIN SINCRO")
-                        .font(.system(size: 10.5, weight: .bold))
+                        .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(MeterTheme.activeInk)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
@@ -108,15 +130,13 @@ struct FlashScreen: View {
                         .monoNumeric(11, weight: .medium)
                         .foregroundStyle(MeterTheme.textSecondary)
                     Text("Máx 1/1: \(Formatters.aperture(rec.maxApertureAtFullPower))")
-                        .monoNumeric(11, weight: .medium)
+                        .monoNumeric(10.5, weight: .medium)
                         .foregroundStyle(MeterTheme.textMuted)
                 }
             }
 
-            // Linear power bar (1/128 ... 1/1)
             powerProgressBar(rec: rec)
 
-            // Current coupled camera parameters
             HStack(spacing: 0) {
                 miniParam(label: "APERTURA", value: Formatters.aperture(rec.aperture))
                 Divider().frame(height: 30).overlay(Color.white.opacity(0.14))
@@ -147,7 +167,7 @@ struct FlashScreen: View {
             }
         }
         .padding(16)
-        .studioCard(cornerRadius: 24, accentBorder: rec.isWithinPowerRange ? MeterTheme.studioOrange : MeterTheme.alertRed)
+        .studioCard(cornerRadius: 24, tintOpacity: 0.44, accentBorder: rec.isWithinPowerRange ? MeterTheme.studioOrange : MeterTheme.alertRed)
     }
 
     private func powerProgressBar(rec: FlashRecommendation) -> some View {
@@ -218,29 +238,24 @@ struct FlashScreen: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(13)
-        .studioCard(cornerRadius: 18, accentBorder: rec.warnings.contains(where: \.isCritical) ? MeterTheme.alertRed : MeterTheme.liquidIce)
+        .studioCard(cornerRadius: 18, tintOpacity: 0.44, accentBorder: rec.warnings.contains(where: \.isCritical) ? MeterTheme.alertRed : MeterTheme.liquidIce)
     }
 
     // MARK: - Subject vs Background Ratio Visual
 
     private func ratioBalanceCard(rec: FlashRecommendation) -> some View {
         VStack(spacing: 10) {
-            HStack {
-                Text("BALANCE FONDO VS SUJETO")
-                    .font(.system(size: 10, weight: .bold))
-                    .tracking(1.0)
-                    .foregroundStyle(MeterTheme.textMuted)
-                Spacer()
-                Text("Ratio \(Formatters.signedEV(rec.flashToAmbientRatioEV)) EV")
-                    .monoNumeric(12, weight: .bold)
-                    .foregroundStyle(MeterTheme.studioAmber)
-            }
+            SectionHintHeader(
+                title: "Balance Fondo vs Sujeto",
+                subtitle: "Visualiza qué tan oscuro queda el fondo frente al sujeto iluminado con flash (ratio \(Formatters.signedEV(rec.flashToAmbientRatioEV)) EV).",
+                accent: MeterTheme.studioAmber
+            )
 
-            ratioRow(title: "Fondo (solo ambiente)", evOffset: rec.backgroundExposureEV, color: MeterTheme.liquidIce)
-            ratioRow(title: "Sujeto (amb. + flash)", evOffset: rec.subjectCombinedEV, color: MeterTheme.studioOrange)
+            ratioRow(title: "Fondo (solo luz ambiente)", evOffset: rec.backgroundExposureEV, color: MeterTheme.liquidIce)
+            ratioRow(title: "Sujeto (ambiente + flash)", evOffset: rec.subjectCombinedEV, color: MeterTheme.studioOrange)
         }
-        .padding(14)
-        .studioCard(cornerRadius: 20)
+        .padding(15)
+        .studioCard(cornerRadius: 22, tintOpacity: 0.42)
     }
 
     private func ratioRow(title: String, evOffset: Double, color: Color) -> some View {
@@ -284,44 +299,55 @@ struct FlashScreen: View {
             case .coolCTB: return MeterTheme.liquidIce
             }
         }()
-        return HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(gelColor.opacity(0.25))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(gelColor, lineWidth: 1.2)
-                )
-                .overlay(
-                    Text(rec.gel.shortCode)
-                        .monoNumeric(10.5, weight: .bold)
-                        .foregroundStyle(gelColor)
-                        .multilineTextAlignment(.center)
-                )
-                .frame(width: 68, height: 48)
+        return VStack(spacing: 10) {
+            SectionHintHeader(
+                title: "Corrección de Color (Gel CTO/CTB)",
+                subtitle: "Compara los Kelvin del ambiente contra tu flash para evitar dominantes azuladas o naranjas.",
+                accent: gelColor
+            )
+            HStack(spacing: 12) {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(gelColor.opacity(0.24))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(gelColor, lineWidth: 1.2)
+                    )
+                    .overlay(
+                        Text(rec.gel.shortCode)
+                            .monoNumeric(10.5, weight: .bold)
+                            .foregroundStyle(gelColor)
+                            .multilineTextAlignment(.center)
+                    )
+                    .frame(width: 70, height: 48)
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text("GEL SUGERIDO: \(rec.gel.name)")
-                    .font(.system(size: 11.5, weight: .bold))
-                    .foregroundStyle(.white)
-                Text(rec.gel.explanation)
-                    .font(.system(size: 11))
-                    .foregroundStyle(MeterTheme.textSecondary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(rec.gel.name)
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text(rec.gel.explanation)
+                        .font(.system(size: 11.2))
+                        .foregroundStyle(MeterTheme.textSecondary)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
         }
-        .padding(13)
-        .studioCard(cornerRadius: 18)
+        .padding(14)
+        .studioCard(cornerRadius: 22, tintOpacity: 0.42)
     }
 
     // MARK: - Controls Card
 
     private func flashControlsCard(rec: FlashRecommendation) -> some View {
         VStack(spacing: 14) {
-            // Flash Profile Picker
+            SectionHintHeader(
+                title: "Configuración del Flash",
+                subtitle: "Elige tu unidad, distancia, modificador y estilo de iluminación para recalcular al instante."
+            )
+
             HStack {
-                Text("EQUIPO DE FLASH")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(MeterTheme.textMuted)
+                Text("Unidad de flash")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(.white)
                 Spacer()
                 Menu {
                     ForEach(appState.flashes) { profile in
@@ -343,7 +369,6 @@ struct FlashScreen: View {
 
             Divider().overlay(Color.white.opacity(0.1))
 
-            // Distance slider
             VStack(spacing: 4) {
                 HStack {
                     Text("Distancia Flash → Sujeto")
@@ -358,7 +383,6 @@ struct FlashScreen: View {
                     .tint(MeterTheme.studioOrange)
             }
 
-            // Modifier picker
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("Modificador")
@@ -382,7 +406,7 @@ struct FlashScreen: View {
                                     .foregroundStyle(active ? MeterTheme.activeInk : .white)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 7)
-                                    .studioCapsule(active: active, color: .white)
+                                    .studioCapsule(active: active, color: .white, tintOpacity: 0.36)
                             }
                             .buttonStyle(.plain)
                         }
@@ -399,7 +423,6 @@ struct FlashScreen: View {
                 }
             }
 
-            // Creative Balance presets
             VStack(alignment: .leading, spacing: 6) {
                 Text("Intención Creativa (Flash vs Ambiente)")
                     .font(.system(size: 12.5, weight: .medium))
@@ -418,7 +441,7 @@ struct FlashScreen: View {
                                     .foregroundStyle(active ? MeterTheme.activeInk : .white)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 7)
-                                    .studioCapsule(active: active, color: MeterTheme.studioAmber)
+                                    .studioCapsule(active: active, color: MeterTheme.studioAmber, tintOpacity: 0.36)
                             }
                             .buttonStyle(.plain)
                         }
@@ -449,15 +472,15 @@ struct FlashScreen: View {
                     Text("Permitir HSS (Alta Velocidad)")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
-                    Text("Si la velocidad supera \(Formatters.shutter(appState.activeCamera.maxXSyncSeconds)), aplica la pérdida de potencia HSS.")
+                    Text("Si superas \(Formatters.shutter(appState.activeCamera.maxXSyncSeconds)), aplica automáticamente la caída de potencia HSS.")
                         .font(.system(size: 11))
                         .foregroundStyle(MeterTheme.textSecondary)
                 }
             }
             .tint(MeterTheme.liquidIce)
         }
-        .padding(14)
-        .studioCard(cornerRadius: 22)
+        .padding(15)
+        .studioCard(cornerRadius: 24, tintOpacity: 0.42)
     }
 
     // MARK: - Inverse Square Law Preview Card
@@ -480,13 +503,16 @@ struct FlashScreen: View {
                     Text("Fondo cae -\(String(format: "%.1f", res.backgroundStopsDarker)) EV (\(String(format: "%.0f", res.backgroundPercentBrightness))% luz) a \(Formatters.distance(appState.inverseSquareBackgroundMeters, unit: appState.distanceUnit))")
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(.white)
+                    Text("Toca para simular distancias y ver potencias Key / Fill / Rim.")
+                        .font(.system(size: 10.8))
+                        .foregroundStyle(MeterTheme.textMuted)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
                     .foregroundStyle(MeterTheme.textMuted)
             }
-            .padding(14)
-            .studioCard(cornerRadius: 18)
+            .padding(15)
+            .studioCard(cornerRadius: 22, tintOpacity: 0.42)
         }
         .buttonStyle(.plain)
     }
@@ -506,8 +532,14 @@ private struct InverseSquareSheet: View {
 
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: 14) {
                     VStack(spacing: 12) {
+                        SectionHintHeader(
+                            title: "Simulador de Distancia",
+                            subtitle: "A menor distancia flash-sujeto, más rápido cae la luz sobre el fondo.",
+                            accent: MeterTheme.liquidIce
+                        )
+
                         HStack {
                             Text("Flash → Sujeto")
                             Spacer()
@@ -535,7 +567,7 @@ private struct InverseSquareSheet: View {
                                 Text("CAÍDA EN EL FONDO")
                                     .font(.system(size: 9.5, weight: .bold))
                                     .foregroundStyle(MeterTheme.textMuted)
-                                Text(String(format: "-%.1f EV", res.backgroundStopsDarker))
+                                Text("-\(String(format: "%.1f", res.backgroundStopsDarker)) EV")
                                     .monoNumeric(30, weight: .bold)
                                     .foregroundStyle(MeterTheme.liquidIce)
                             }
@@ -544,26 +576,25 @@ private struct InverseSquareSheet: View {
                                 Text("INTENSIDAD RELATIVA")
                                     .font(.system(size: 9.5, weight: .bold))
                                     .foregroundStyle(MeterTheme.textMuted)
-                                Text(String(format: "%.0f%%", res.backgroundPercentBrightness))
+                                Text("\(String(format: "%.0f", res.backgroundPercentBrightness))%")
                                     .monoNumeric(26, weight: .bold)
                                     .foregroundStyle(.white)
                             }
                         }
 
                         Text(res.advice)
-                            .font(.system(size: 12.5))
+                            .font(.system(size: 12.2))
                             .foregroundStyle(MeterTheme.textSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .padding(16)
-                    .studioCard(cornerRadius: 22)
+                    .studioCard(cornerRadius: 24, tintOpacity: 0.44)
 
-                    // Multi-light ratios guide based on current Key flash power
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("RATIOS MULTI-LUZ (KEY / FILL / RIM)")
-                            .font(.system(size: 10.5, weight: .bold))
-                            .tracking(1.0)
-                            .foregroundStyle(MeterTheme.studioOrange)
+                        SectionHintHeader(
+                            title: "Ratios Multi-Luz (Key / Fill / Rim)",
+                            subtitle: "Potencias sugeridas para iluminación de 3 puntos tomando tu Key actual."
+                        )
 
                         let keyStops = appState.flashRecommendation.stopsBelowFull
                         ratioPresetRow(name: "2:1 (Suave)", fillEVDiff: -1.0, rimEVDiff: +0.5, keyStops: keyStops)
@@ -572,11 +603,11 @@ private struct InverseSquareSheet: View {
                         ratioPresetRow(name: "8:1 (Dramático)", fillEVDiff: -3.0, rimEVDiff: +1.3, keyStops: keyStops)
                     }
                     .padding(16)
-                    .studioCard(cornerRadius: 22)
+                    .studioCard(cornerRadius: 24, tintOpacity: 0.44)
                 }
                 .padding(16)
             }
-            .background(MeterTheme.oledBlack)
+            .background(StudioGradientBackdrop(accent: MeterTheme.liquidIce))
             .navigationTitle("Cuadrado Inverso y Ratios")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

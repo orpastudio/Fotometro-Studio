@@ -34,11 +34,13 @@ struct FotometroStudioApp: App {
 
 struct RootStudioView: View {
     @EnvironmentObject private var appState: AppState
+    @Namespace private var tabNamespace
 
     var body: some View {
         ZStack(alignment: .bottom) {
             MeterTheme.oledBlack.ignoresSafeArea()
 
+            // Screen host (Meter draws its camera monitor edge-to-edge internally!)
             Group {
                 switch appState.selectedTab {
                 case .meter:
@@ -47,37 +49,40 @@ struct RootStudioView: View {
                     FlashScreen()
                 case .profiles:
                     ProfilesScreen()
-                case .log:
-                    LogScreen()
+                case .guide:
+                    GuideScreen()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .safeAreaInset(edge: .bottom) {
-                Color.clear.frame(height: 74)
-            }
 
             // Floating Liquid Glass Tab Bar
             floatingTabBar
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
+                .padding(.horizontal, 18)
+                .padding(.bottom, 6)
 
-            // Toast notification
+            // Floating Glass Toast Notification
             if let message = appState.toastMessage {
                 VStack {
-                    Text(message)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(MeterTheme.textPrimary)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .studioCapsule(active: false)
-                        .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
-                        .padding(.top, 12)
+                    HStack(spacing: 7) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(MeterTheme.studioOrange)
+                        Text(message)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(MeterTheme.textPrimary)
+                            .lineLimit(2)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .studioCapsule(active: false, tintOpacity: 0.48)
+                    .padding(.top, 58)
                     Spacer()
                 }
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .allowsHitTesting(false)
             }
         }
+        .statusBarHidden(appState.selectedTab == .meter)
         .sheet(isPresented: $appState.bulbSheetPresented) {
             BulbTimerSheet(durationSeconds: appState.solution.correctedShutterSeconds)
                 .presentationDetents([.medium])
@@ -91,15 +96,15 @@ struct RootStudioView: View {
                 let isSelected = appState.selectedTab == tab
                 Button {
                     HapticsManager.tap()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
                         appState.selectedTab = tab
                     }
                 } label: {
-                    VStack(spacing: 3) {
+                    VStack(spacing: 2.5) {
                         ZStack(alignment: .topTrailing) {
                             Image(systemName: tab.icon)
-                                .font(.system(size: 17, weight: isSelected ? .bold : .medium))
-                            if tab == .flash && appState.flashIntent == .useFlash {
+                                .font(.system(size: 16, weight: isSelected ? .bold : .medium))
+                            if tab == .flash && appState.flashIntent == .useFlash && !isSelected {
                                 Circle()
                                     .fill(MeterTheme.studioOrange)
                                     .frame(width: 6, height: 6)
@@ -107,15 +112,20 @@ struct RootStudioView: View {
                             }
                         }
                         Text(tab.label)
-                            .font(.system(size: 10.5, weight: isSelected ? .bold : .medium))
+                            .font(.system(size: 10, weight: isSelected ? .bold : .medium))
                     }
-                    .foregroundStyle(isSelected ? MeterTheme.activeInk : MeterTheme.textSecondary)
+                    .foregroundStyle(isSelected ? MeterTheme.activeInk : MeterTheme.textPrimary.opacity(0.84))
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 7.5)
                     .background {
                         if isSelected {
                             Capsule(style: .continuous)
-                                .fill(tab == .flash ? MeterTheme.studioOrange : Color.white)
+                                .fill(tab == .flash ? MeterTheme.studioOrange : Color.white.opacity(0.95))
+                                .matchedGeometryEffect(id: "activeStudioTab", in: tabNamespace)
+                                .shadow(
+                                    color: (tab == .flash ? MeterTheme.studioOrange : Color.white).opacity(0.32),
+                                    radius: 8, y: 2
+                                )
                         }
                     }
                 }
@@ -123,14 +133,6 @@ struct RootStudioView: View {
             }
         }
         .padding(5)
-        .background(
-            Capsule(style: .continuous)
-                .fill(Color(white: 0.09, opacity: 0.92))
-                .overlay(
-                    Capsule(style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.85)
-                )
-        )
-        .shadow(color: .black.opacity(0.55), radius: 14, y: 6)
+        .studioCapsule(active: false, tintOpacity: 0.36)
     }
 }
