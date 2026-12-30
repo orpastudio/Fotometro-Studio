@@ -341,8 +341,8 @@ extension LightMeterEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
             if let isoArr = exif[kCGImagePropertyExifISOSpeedRatings as String] as? [NSNumber],
                let firstISO = isoArr.first?.doubleValue, firstISO > 0 {
                 iso = firstISO
-            } else if let sens = exif[kCGImagePropertyExifPhotographicSensitivity as String] as? Double, sens > 0 {
-                iso = sens
+            } else if let sens = exif["PhotographicSensitivity"] as? NSNumber, sens.doubleValue > 0 {
+                iso = sens.doubleValue
             }
         }
 
