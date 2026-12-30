@@ -322,8 +322,11 @@ enum FlashMath {
                 chosenISO = ExposureMath.nearestValue(neededISO, in: isos)
             }
         }
-        // If needed aperture exceeds lens minimum (bright sunlight), engage HSS if supported
-        else if neededAperture > (apertures.last ?? 22.0) * 1.05 {
+        var ndHintForNoHSS: String? = nil
+
+        // If needed aperture exceeds lens minimum (bright sunlight), engage HSS if supported,
+        // or drop ISO to min and suggest the exact ND filter needed to stay inside X-Sync!
+        if neededAperture > (apertures.last ?? 22.0) * 1.05 {
             chosenAperture = apertures.last ?? 22.0
             if camera.supportsHSS && flash.supportsHSS {
                 let fastShutter = ExposureMath.shutterSeconds(
@@ -333,10 +336,22 @@ enum FlashMath {
                 )
                 chosenShutter = ExposureMath.nearestValue(fastShutter, in: shutters)
                 useHSS = chosenShutter < xSync * 0.97
+            } else {
+                // Non-HSS setup (e.g. Yongnuo + manual radios): drop ISO to minimum first
+                chosenISO = isos.first ?? camera.minISO
+                let fastShutterAtMinISO = ExposureMath.shutterSeconds(
+                    ev100: targetCameraEV,
+                    aperture: chosenAperture,
+                    iso: chosenISO
+                )
+                if fastShutterAtMinISO < xSync * 0.97 {
+                    let ndEV = max(log2(xSync / fastShutterAtMinISO), 0.0)
+                    ndHintForNoHSS = "Sin HSS: pon un \(suggestedNDLabel(forStops: ndEV)) (~\(String(format: "%.1f", ndEV)) EV) para mantener \(Formatters.shutter(chosenShutter))."
+                }
             }
         }
 
-        // Verify flash power fits at chosen settings; if underpowered, try lowering f/ slightly while capping shutter
+        // Verify flash power fits at chosen settings
         let test = calculate(
             ambientEV100: ambientEV100,
             ambientKelvin: 5600,
@@ -354,9 +369,14 @@ enum FlashMath {
             hssEnabled: useHSS
         )
 
-        let summary = useHSS
-            ? "Auto-equilibrado con HSS (\(Formatters.shutter(chosenShutter))) y \(Formatters.aperture(chosenAperture))."
-            : "Auto-equilibrado en X-Sync seguro (\(Formatters.shutter(chosenShutter))), fondo \(Formatters.signedEV(test.backgroundExposureEV)) EV."
+        let summary: String
+        if let ndHintForNoHSS {
+            summary = ndHintForNoHSS
+        } else if useHSS {
+            summary = "Auto-equilibrado con HSS (\(Formatters.shutter(chosenShutter))) y \(Formatters.aperture(chosenAperture))."
+        } else {
+            summary = "Auto-equilibrado en X-Sync seguro (\(Formatters.shutter(chosenShutter))), fondo \(Formatters.signedEV(test.backgroundExposureEV)) EV."
+        }
 
         return AutoBalanceSuggestion(
             aperture: chosenAperture,
@@ -365,6 +385,16 @@ enum FlashMath {
             useHSS: useHSS,
             summary: summary
         )
+    }
+
+    private static func suggestedNDLabel(forStops stops: Double) -> String {
+        if stops <= 1.2 { return "ND2" }
+        if stops <= 2.3 { return "ND4" }
+        if stops <= 3.3 { return "ND8" }
+        if stops <= 4.3 { return "ND16" }
+        if stops <= 5.3 { return "ND32" }
+        if stops <= 6.5 { return "ND64" }
+        return "ND1000"
     }
 
     // MARK: - Inverse Square Law

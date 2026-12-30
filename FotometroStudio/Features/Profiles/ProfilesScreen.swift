@@ -302,7 +302,7 @@ struct ProfilesScreen: View {
                             Text(lens.name)
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(.white)
-                            Text("\(Int(lens.focalLengthMM))mm · \(Formatters.aperture(lens.maxAperture))–\(Formatters.aperture(lens.minAperture)) · Offset \(Formatters.signedEV(lens.evOffset)) EV")
+                            Text("\(Int(lens.focalLengthMM))mm (eq. FF \(Int((lens.focalLengthMM * 1.5).rounded()))mm) · \(Formatters.aperture(lens.maxAperture))–\(Formatters.aperture(lens.minAperture)) · Pulso ≥\(Formatters.shutter(lens.safeHandheldDXSeconds))")
                                 .font(.system(size: 11))
                                 .foregroundStyle(MeterTheme.textSecondary)
                         }

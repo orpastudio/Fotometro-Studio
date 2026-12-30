@@ -108,7 +108,7 @@ final class AppState: ObservableObject {
     @Published var customModifierLossEV: Double = 1.5
     @Published var flashBalance: FlashAmbientBalance = .balancedFill
     @Published var customFlashRatioEV: Double = -1.0
-    @Published var flashHSSEnabled: Bool = true
+    @Published var flashHSSEnabled: Bool = false
     @Published var inverseSquareBackgroundMeters: Double = 2.5
 
     // MARK: - Live Mirror for Smooth SwiftUI Updates
@@ -170,6 +170,10 @@ final class AppState: ObservableObject {
 
     var activeFlash: FlashProfile {
         flashes.first(where: { $0.id == activeFlashID }) ?? flashes[0]
+    }
+
+    var isHSSAvailable: Bool {
+        activeCamera.supportsHSS && activeFlash.supportsHSS
     }
 
     var effectiveNDStops: Double {
@@ -503,7 +507,8 @@ final class AppState: ObservableObject {
                 frameGuide: self.frameGuide,
                 askFlashOnHold: self.askFlashOnHold,
                 showHistogram: self.showHistogram,
-                showClippingOverlay: self.showClippingOverlay
+                showClippingOverlay: self.showClippingOverlay,
+                seededKitVersion: PersistedStudioData.currentKitVersion
             )
             PersistenceStore.save(snapshot)
         }

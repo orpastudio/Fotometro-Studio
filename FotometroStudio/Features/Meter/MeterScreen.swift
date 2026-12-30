@@ -680,7 +680,7 @@ struct MeterScreen: View {
                     accent: appState.priorityMode == .exposurePriority ? MeterTheme.liquidIce : MeterTheme.studioOrange,
                     normalizedValue: indexBinding(value: $appState.desiredShutter, scale: appState.shutterScale),
                     stepCount: max(appState.shutterScale.count - 1, 1),
-                    subtitle: "X-Sync \(Formatters.shutter(appState.activeCamera.maxXSyncSeconds))"
+                    subtitle: "X-Sync \(Formatters.shutter(appState.activeCamera.maxXSyncSeconds)) · Pulso ≥\(Formatters.shutter(appState.activeLens.safeHandheldDXSeconds))"
                 )
             case .iso:
                 PrecisionDial(

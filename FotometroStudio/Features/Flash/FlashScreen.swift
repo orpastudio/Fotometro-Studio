@@ -467,17 +467,36 @@ struct FlashScreen: View {
 
             Divider().overlay(Color.white.opacity(0.1))
 
-            Toggle(isOn: $appState.flashHSSEnabled) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Permitir HSS (Alta Velocidad)")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                    Text("Si superas \(Formatters.shutter(appState.activeCamera.maxXSyncSeconds)), aplica automáticamente la caída de potencia HSS.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(MeterTheme.textSecondary)
+            if appState.isHSSAvailable {
+                Toggle(isOn: $appState.flashHSSEnabled) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Permitir HSS (Alta Velocidad)")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                        Text("Si superas \(Formatters.shutter(appState.activeCamera.maxXSyncSeconds)), aplica automáticamente la caída de potencia HSS.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(MeterTheme.textSecondary)
+                    }
                 }
+                .tint(MeterTheme.liquidIce)
+            } else {
+                HStack(spacing: 10) {
+                    Image(systemName: "bolt.slash.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(MeterTheme.studioAmber)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Modo Sin HSS (X-Sync \(Formatters.shutter(appState.activeCamera.maxXSyncSeconds)))")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(.white)
+                        Text("Tu flash/radio actual (\(appState.activeFlash.name)) no soporta HSS. Si sobra luz en exterior, cierra f/, baja ISO o añade un filtro ND.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(MeterTheme.textSecondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .background(MeterTheme.studioAmber.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
             }
-            .tint(MeterTheme.liquidIce)
         }
         .padding(15)
         .studioCard(cornerRadius: 24, tintOpacity: 0.42)

@@ -13,7 +13,22 @@ struct CameraProfile: Identifiable, Codable, Hashable {
     var maxAperture: Double
     var stopIncrement: StopIncrement
 
+    static let nikonD7200ID = UUID(uuidString: "20000000-0000-0000-0000-000000000010")!
+
     static let defaults: [CameraProfile] = [
+        CameraProfile(
+            id: nikonD7200ID,
+            name: "Nikon D7200 (DX 1.5×)",
+            maxXSyncSeconds: 1.0 / 250.0,
+            supportsHSS: false, // Radios Yongnuo sin HSS: respeta X-Sync 1/250s
+            minISO: 100,
+            maxISO: 25600,
+            minShutterSeconds: 1.0 / 8000.0,
+            maxShutterSeconds: 30.0,
+            minAperture: 1.4,
+            maxAperture: 32.0,
+            stopIncrement: .third
+        ),
         CameraProfile(
             id: UUID(uuidString: "20000000-0000-0000-0000-000000000001")!,
             name: "Digital Mirrorless Pro",
@@ -77,37 +92,67 @@ struct LensProfile: Identifiable, Codable, Hashable {
     var minAperture: Double
     var evOffset: Double
 
-    static let defaults: [LensProfile] = [
+    /// Minimum safe handheld shutter speed on Nikon DX (1.5x crop factor).
+    var safeHandheldDXSeconds: Double {
+        1.0 / max(focalLengthMM * 1.5, 30.0)
+    }
+
+    static let sigma1750ID = UUID(uuidString: "30000000-0000-0000-0000-000000000010")!
+    static let nikon50ID = UUID(uuidString: "30000000-0000-0000-0000-000000000011")!
+    static let nikon85ID = UUID(uuidString: "30000000-0000-0000-0000-000000000012")!
+    static let nikon55200ID = UUID(uuidString: "30000000-0000-0000-0000-000000000013")!
+    static let nikon70300ID = UUID(uuidString: "30000000-0000-0000-0000-000000000014")!
+
+    static let nikonKit: [LensProfile] = [
+        LensProfile(
+            id: sigma1750ID,
+            name: "Sigma 17-50mm f/2.8 EX DC OS",
+            focalLengthMM: 35,
+            maxAperture: 2.8,
+            minAperture: 22,
+            evOffset: 0.0
+        ),
+        LensProfile(
+            id: nikon50ID,
+            name: "Nikon 50mm f/1.8G",
+            focalLengthMM: 50,
+            maxAperture: 1.8,
+            minAperture: 16,
+            evOffset: 0.0
+        ),
+        LensProfile(
+            id: nikon85ID,
+            name: "Nikon 85mm f/1.8G",
+            focalLengthMM: 85,
+            maxAperture: 1.8,
+            minAperture: 16,
+            evOffset: 0.0
+        ),
+        LensProfile(
+            id: nikon55200ID,
+            name: "Nikon 55-200mm f/4-5.6G",
+            focalLengthMM: 100,
+            maxAperture: 4.0,
+            minAperture: 22,
+            evOffset: 0.0
+        ),
+        LensProfile(
+            id: nikon70300ID,
+            name: "Nikon 70-300mm f/4.5-5.6",
+            focalLengthMM: 150,
+            maxAperture: 4.5,
+            minAperture: 32,
+            evOffset: 0.0
+        )
+    ]
+
+    static let defaults: [LensProfile] = nikonKit + [
         LensProfile(
             id: UUID(uuidString: "30000000-0000-0000-0000-000000000001")!,
             name: "35mm f/1.4",
             focalLengthMM: 35,
             maxAperture: 1.4,
             minAperture: 16,
-            evOffset: 0.0
-        ),
-        LensProfile(
-            id: UUID(uuidString: "30000000-0000-0000-0000-000000000002")!,
-            name: "50mm f/1.8",
-            focalLengthMM: 50,
-            maxAperture: 1.8,
-            minAperture: 22,
-            evOffset: 0.0
-        ),
-        LensProfile(
-            id: UUID(uuidString: "30000000-0000-0000-0000-000000000003")!,
-            name: "85mm f/1.4",
-            focalLengthMM: 85,
-            maxAperture: 1.4,
-            minAperture: 16,
-            evOffset: 0.0
-        ),
-        LensProfile(
-            id: UUID(uuidString: "30000000-0000-0000-0000-000000000004")!,
-            name: "24-70mm f/2.8",
-            focalLengthMM: 50,
-            maxAperture: 2.8,
-            minAperture: 22,
             evOffset: 0.0
         ),
         LensProfile(
@@ -150,7 +195,7 @@ struct FilmStockProfile: Identifiable, Codable, Hashable {
     var reciprocityEnabled: Bool
     /// Seconds beyond which reciprocity failure correction starts.
     var reciprocityThresholdSeconds: Double
-    /// Schwarzschild exponent p: t_corr = threshold * (t / threshold)^p (or t^p when threshold == 1).
+    /// Schwarzschild exponent p: t_corr = threshold * (t / threshold)^p.
     var reciprocityExponent: Double
     var notes: String
 
@@ -158,9 +203,11 @@ struct FilmStockProfile: Identifiable, Codable, Hashable {
         max(nominalISO * pow(2.0, pushPullStops), 1.0)
     }
 
+    static let digitalID = UUID(uuidString: "40000000-0000-0000-0000-000000000001")!
+
     static let defaults: [FilmStockProfile] = [
         FilmStockProfile(
-            id: UUID(uuidString: "40000000-0000-0000-0000-000000000001")!,
+            id: digitalID,
             name: "Sensor Digital",
             brand: "Digital",
             category: .digital,
@@ -374,31 +421,58 @@ struct ShootingProfile: Identifiable, Codable, Hashable {
     var filmID: UUID
     var flashID: UUID
 
+    static let nikonQuickProfiles: [ShootingProfile] = [
+        ShootingProfile(
+            id: UUID(uuidString: "50000000-0000-0000-0000-000000000010")!,
+            name: "D7200 · Sigma 17-50 f/2.8 + YN-560 IV",
+            cameraID: CameraProfile.nikonD7200ID,
+            lensID: LensProfile.sigma1750ID,
+            filmID: FilmStockProfile.digitalID,
+            flashID: FlashProfile.yn560IVZoom35ID
+        ),
+        ShootingProfile(
+            id: UUID(uuidString: "50000000-0000-0000-0000-000000000011")!,
+            name: "D7200 · Nikon 50mm f/1.8 + YN-560 IV",
+            cameraID: CameraProfile.nikonD7200ID,
+            lensID: LensProfile.nikon50ID,
+            filmID: FilmStockProfile.digitalID,
+            flashID: FlashProfile.yn560IVID
+        ),
+        ShootingProfile(
+            id: UUID(uuidString: "50000000-0000-0000-0000-000000000012")!,
+            name: "D7200 · Nikon 85mm f/1.8 + YN-560 IV",
+            cameraID: CameraProfile.nikonD7200ID,
+            lensID: LensProfile.nikon85ID,
+            filmID: FilmStockProfile.digitalID,
+            flashID: FlashProfile.yn560IVID
+        ),
+        ShootingProfile(
+            id: UUID(uuidString: "50000000-0000-0000-0000-000000000013")!,
+            name: "D7200 · 55-200mm + YN-560 IV",
+            cameraID: CameraProfile.nikonD7200ID,
+            lensID: LensProfile.nikon55200ID,
+            filmID: FilmStockProfile.digitalID,
+            flashID: FlashProfile.yn560IVID
+        ),
+        ShootingProfile(
+            id: UUID(uuidString: "50000000-0000-0000-0000-000000000014")!,
+            name: "D7200 · 70-300mm + YN-560 IV",
+            cameraID: CameraProfile.nikonD7200ID,
+            lensID: LensProfile.nikon70300ID,
+            filmID: FilmStockProfile.digitalID,
+            flashID: FlashProfile.yn560IVID
+        )
+    ]
+
     static var defaults: [ShootingProfile] {
-        [
-            ShootingProfile(
-                id: UUID(uuidString: "50000000-0000-0000-0000-000000000001")!,
-                name: "Retrato Digital + Flash",
-                cameraID: CameraProfile.defaults[0].id,
-                lensID: LensProfile.defaults[2].id,
-                filmID: FilmStockProfile.defaults[0].id,
-                flashID: FlashProfile.defaults[2].id
-            ),
+        nikonQuickProfiles + [
             ShootingProfile(
                 id: UUID(uuidString: "50000000-0000-0000-0000-000000000002")!,
                 name: "Calle 35mm · HP5 Plus",
-                cameraID: CameraProfile.defaults[1].id,
-                lensID: LensProfile.defaults[0].id,
-                filmID: FilmStockProfile.defaults[1].id,
-                flashID: FlashProfile.defaults[0].id
-            ),
-            ShootingProfile(
-                id: UUID(uuidString: "50000000-0000-0000-0000-000000000003")!,
-                name: "Medio Formato · Portra 400",
                 cameraID: CameraProfile.defaults[2].id,
-                lensID: LensProfile.defaults[1].id,
-                filmID: FilmStockProfile.defaults[6].id,
-                flashID: FlashProfile.defaults[3].id
+                lensID: LensProfile.defaults[5].id,
+                filmID: FilmStockProfile.defaults[1].id,
+                flashID: FlashProfile.yn560IVZoom35ID
             )
         ]
     }

@@ -169,10 +169,50 @@ struct FlashProfile: Identifiable, Codable, Hashable {
     var wattSeconds: Int?
     var notes: String
 
-    static let defaults: [FlashProfile] = [
+    static let yn560IVID = UUID(uuidString: "10000000-0000-0000-0000-000000000010")!
+    static let yn560IVZoom35ID = UUID(uuidString: "10000000-0000-0000-0000-000000000011")!
+    static let ynTTLRadioID = UUID(uuidString: "10000000-0000-0000-0000-000000000012")!
+
+    static let yongnuoKit: [FlashProfile] = [
+        FlashProfile(
+            id: yn560IVID,
+            name: "Yongnuo YN-560 IV (GN 58 · Sin HSS)",
+            guideNumberISO100Meters: 58,
+            minPowerDenominator: 128,
+            colorTemperatureKelvin: 5600,
+            supportsHSS: false,
+            hssBaseLossEV: 0.0,
+            wattSeconds: nil,
+            notes: "GN 58m @ 105mm ISO 100. Radio integrado 2.4GHz, solo manual sin HSS."
+        ),
+        FlashProfile(
+            id: yn560IVZoom35ID,
+            name: "Yongnuo YN-560 IV @ 35mm (GN 36 · Sin HSS)",
+            guideNumberISO100Meters: 36,
+            minPowerDenominator: 128,
+            colorTemperatureKelvin: 5600,
+            supportsHSS: false,
+            hssBaseLossEV: 0.0,
+            wattSeconds: nil,
+            notes: "Alcance realista usando zoom abierto (24–35mm), paraguas o softbox."
+        ),
+        FlashProfile(
+            id: ynTTLRadioID,
+            name: "Yongnuo TTL con Radio (Manual · Sin HSS)",
+            guideNumberISO100Meters: 58,
+            minPowerDenominator: 128,
+            colorTemperatureKelvin: 5600,
+            supportsHSS: false,
+            hssBaseLossEV: 0.0,
+            wattSeconds: nil,
+            notes: "Flash Yongnuo TTL disparado por radio manual (sin TTL/HSS activo)."
+        )
+    ]
+
+    static let defaults: [FlashProfile] = yongnuoKit + [
         FlashProfile(
             id: UUID(uuidString: "10000000-0000-0000-0000-000000000001")!,
-            name: "Speedlight Medio (GN 36)",
+            name: "Speedlight Genérico (GN 36)",
             guideNumberISO100Meters: 36,
             minPowerDenominator: 128,
             colorTemperatureKelvin: 5600,
@@ -191,17 +231,6 @@ struct FlashProfile: Identifiable, Codable, Hashable {
             hssBaseLossEV: 1.5,
             wattSeconds: 76,
             notes: "Cabeza redonda Fresnel en distancia media."
-        ),
-        FlashProfile(
-            id: UUID(uuidString: "10000000-0000-0000-0000-000000000003")!,
-            name: "Speedlight Pro (GN 60)",
-            guideNumberISO100Meters: 60,
-            minPowerDenominator: 128,
-            colorTemperatureKelvin: 5600,
-            supportsHSS: true,
-            hssBaseLossEV: 1.3,
-            wattSeconds: nil,
-            notes: "Equivalente Godox V860III / TT685 / SB-910."
         ),
         FlashProfile(
             id: UUID(uuidString: "10000000-0000-0000-0000-000000000004")!,
